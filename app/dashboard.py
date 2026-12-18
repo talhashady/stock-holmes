@@ -6,8 +6,7 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import json
-import matplotlib.pyplot as plt
-import datetime
+import html as html_lib
 import plotly.graph_objects as go
 
 # Import database and inference functions
@@ -16,181 +15,218 @@ from src.ingestion.fetcher import fetch_and_cache, fetch_and_cache_multi
 from src.models.predict import predict_latest
 from src.models.train import train_pipeline
 
-# ----------------- PAGE CONFIG & DESIGN -----------------
+# ----------------- PAGE CONFIG -----------------
 st.set_page_config(
-    page_title="Stock Holmes | Case Board",
+    page_title="Stock Holmes | Gold, five minutes out",
     page_icon="🕵️‍♂️",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed",
 )
 
-# Case File Terminal Theme Injection
-st.markdown("""
+# ----------------- DESIGN TOKENS -----------------
+# "Assay slip": a cool grey paper, slate ink, and gold kept for the ingot alone.
+PAPER = "#EEF0EF"      # page
+SLIP = "#E3E6E5"       # recessed surfaces, table stripes
+RULE = "#C9CFD0"       # hairlines and grid
+INK = "#18222E"        # text, price line
+GRAPHITE = "#56616C"   # secondary text
+GOLD = "#A97C25"       # ingot + small gold details
+GOLD_DEEP = "#6B4B10"  # engraved text on the ingot
+UP = "#2D6A50"         # verdigris
+DOWN = "#A3392C"       # cinnabar
+FLAT = "#7C858D"       # pewter
+
+DIR_COLOR = {"UP": UP, "DOWN": DOWN, "FLAT": FLAT}
+DIR_WORD = {"UP": "Up", "DOWN": "Down", "FLAT": "Flat"}
+FONT_STACK = "Archivo, 'Helvetica Neue', Arial, sans-serif"
+
+st.markdown(f"""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Special+Elite&family=IBM+Plex+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap');
 
-    :root {
-      --ink-black: #0E1015;
-      --panel-surface: #1C2128;
-      --brass-accent: #C9A227;
-      --evidence-red: #8B2635;
-      --muted-teal: #3A7D6E;
-      --aged-paper: #E8DCC0;
-    }
+:root {{
+  --paper: {PAPER}; --slip: {SLIP}; --rule: {RULE}; --ink: {INK};
+  --graphite: {GRAPHITE}; --gold: {GOLD}; --gold-deep: {GOLD_DEEP};
+  --up: {UP}; --down: {DOWN}; --flat: {FLAT};
+}}
 
-    /* Page background and general typography */
-    .stApp {
-      background-color: var(--ink-black) !important;
-      color: var(--aged-paper) !important;
-      font-family: 'IBM Plex Sans', sans-serif !important;
-    }
+html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp button,
+.stApp [data-testid="stMarkdownContainer"], .stApp [data-baseweb="tab"] {{
+  font-family: {FONT_STACK} !important;
+  font-variant-numeric: tabular-nums;
+}}
+.stApp {{ background: var(--paper); color: var(--ink); }}
+header[data-testid="stHeader"] {{ background: transparent; }}
+.block-container {{ padding-top: 2.2rem; max-width: 1240px; }}
 
-    /* Sidebar overrides */
-    [data-testid="stSidebar"] {
-      background-color: #0b0c10 !important;
-      border-right: 1px solid rgba(201, 162, 39, 0.15) !important;
-    }
+h1, h2, h3, h4 {{
+  font-family: {FONT_STACK} !important;
+  color: var(--ink) !important;
+  font-stretch: 112%;
+  font-weight: 750 !important;
+  letter-spacing: -0.01em;
+}}
+.stApp h3 {{ font-size: 1.35rem; margin-top: 0.6rem; }}
+.stApp h4 {{ font-size: 1.05rem; }}
 
-    /* Header typography */
-    h1, h2, h3, h4, h5, h6, .case-header {
-      font-family: 'Special Elite', monospace !important;
-      color: var(--brass-accent) !important;
-      font-weight: normal !important;
-    }
+/* Sidebar */
+[data-testid="stSidebar"] {{ background: var(--slip); border-right: 1px solid var(--rule); }}
+[data-testid="stSidebar"] .stButton button {{
+  width: 100%; justify-content: flex-start; border-radius: 3px;
+  border: 1px solid var(--rule); background: var(--paper); color: var(--ink);
+}}
+[data-testid="stSidebar"] .stButton button:hover {{ border-color: var(--ink); }}
 
-    /* Evidence Card styles */
-    .evidence-card {
-      background: linear-gradient(135deg, #1d2128 0%, #161a20 100%);
-      border: 1px solid rgba(201, 162, 39, 0.2);
-      border-radius: 4px;
-      padding: 20px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
-      position: relative;
-      transition: transform 0.3s cubic-bezier(0.165, 0.84, 0.44, 1), box-shadow 0.3s ease;
-      margin-bottom: 20px;
-    }
-    .evidence-card::before {
-      content: "📌";
-      position: absolute;
-      top: -12px;
-      left: 50%;
-      transform: translateX(-50%);
-      font-size: 22px;
-      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
-      z-index: 10;
-    }
+/* Masthead */
+.masthead {{
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: 0.75rem 2rem; border-bottom: 2px solid var(--ink); padding-bottom: 0.9rem; margin-bottom: 1.8rem;
+}}
+.wordmark {{
+  font-stretch: 125%; font-weight: 850; font-size: clamp(1.9rem, 4vw, 2.7rem);
+  line-height: 1; letter-spacing: -0.02em; color: var(--ink) !important; margin: 0; padding: 0 !important;
+}}
+.masthead p {{ margin: 0.45rem 0 0; color: var(--graphite); max-width: 58ch; font-size: 0.98rem; line-height: 1.45; }}
+.freshness {{ color: var(--graphite); font-size: 0.88rem; text-align: right; line-height: 1.4; }}
+.freshness strong {{ color: var(--ink); font-weight: 600; }}
+.live-dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--up);
+  margin-right: 6px; vertical-align: 1px; }}
+.live-dot.stale {{ background: var(--flat); }}
 
-    @media (prefers-reduced-motion: no-preference) {
-      .evidence-card:hover {
-        transform: translateY(-4px) scale(1.01);
-        box-shadow: 0 15px 35px rgba(201, 162, 39, 0.25);
-        border-color: var(--brass-accent);
-      }
-    }
+/* The ingot: the one loud thing on the page */
+.ingot {{
+  position: relative;
+  clip-path: polygon(6% 0, 94% 0, 100% 100%, 0 100%);
+  background: linear-gradient(172deg, #E9CB7C 0%, #D2A84B 38%, #B98D33 62%, #9C7322 100%);
+  padding: 7px 9px;
+  filter: drop-shadow(0 14px 18px rgba(24, 34, 46, 0.18));
+}}
+.ingot-face {{
+  clip-path: polygon(4.5% 0, 95.5% 0, 100% 100%, 0 100%);
+  background: linear-gradient(180deg, #F0D58E 0%, #DDB65E 55%, #C99D42 100%);
+  padding: 1.6rem 3.2rem 1.5rem; text-align: center; overflow: hidden; position: relative;
+}}
+.ingot-face::after {{
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 249, 228, 0.55) 50%, transparent 65%);
+  transform: translateX(-120%);
+}}
+@media (prefers-reduced-motion: no-preference) {{
+  .ingot-face::after {{ animation: sheen 1.8s 0.4s cubic-bezier(0.3, 0.6, 0.3, 1) 1 forwards; }}
+}}
+@keyframes sheen {{ to {{ transform: translateX(120%); }} }}
+.ingot .mark {{ color: var(--gold-deep); font-size: 0.86rem; font-weight: 600; font-stretch: 118%;
+  letter-spacing: 0.04em; text-shadow: 0 1px 0 rgba(255, 244, 210, 0.7); }}
+.ingot .price {{
+  font-stretch: 125%; font-weight: 820; font-size: clamp(2.6rem, 6.2vw, 4.4rem); line-height: 1.05;
+  color: var(--gold-deep); margin: 0.35rem 0 0.4rem;
+  text-shadow: 0 1px 0 rgba(255, 246, 214, 0.85), 0 -1px 0 rgba(90, 60, 10, 0.35);
+}}
+.ingot .price .cents {{ font-size: 0.55em; vertical-align: 0.62em; margin-left: 0.04em; }}
+.ingot .stamp-line {{ color: var(--gold-deep); font-size: 0.82rem; opacity: 0.9;
+  text-shadow: 0 1px 0 rgba(255, 244, 210, 0.6); }}
+.ingot-caption {{ color: var(--graphite); font-size: 0.85rem; margin-top: 0.7rem; text-align: center; }}
 
-    .evidence-card-1 {
-      transform: rotate(-1.2deg);
-    }
-    .evidence-card-2 {
-      transform: rotate(1deg);
-    }
-    .evidence-card-3 {
-      transform: rotate(-0.5deg);
-    }
+/* The call */
+.call {{ padding: 0.2rem 0 0 0.4rem; }}
+.call .label {{ color: var(--graphite); font-size: 0.95rem; margin: 0; }}
+.call .verdict {{ display: flex; align-items: center; gap: 0.55rem; font-stretch: 120%; font-weight: 820;
+  font-size: clamp(2.4rem, 5vw, 3.3rem); line-height: 1; margin: 0.35rem 0 0.6rem; }}
+.call .verdict svg {{ width: 0.62em; height: 0.62em; }}
+.call .detail {{ color: var(--graphite); font-size: 0.92rem; line-height: 1.5; margin: 0 0 1rem; max-width: 46ch; }}
+.call .detail strong {{ color: var(--ink); font-weight: 600; }}
+.split {{ display: flex; height: 12px; border-radius: 2px; overflow: hidden; background: var(--slip); }}
+.split span {{ display: block; height: 100%; }}
+.split-legend {{ display: flex; justify-content: space-between; font-size: 0.84rem; color: var(--graphite); margin-top: 0.4rem; }}
+.split-legend b {{ font-weight: 650; }}
 
-    /* Polygraph Gauge pointer animation */
-    @media (prefers-reduced-motion: no-preference) {
-      .gauge-needle {
-        transition: transform 1.2s cubic-bezier(0.25, 0.8, 0.25, 1);
-      }
-    }
+/* Recent calls strip */
+.record {{ margin: 2.2rem 0 1.4rem; padding: 1rem 0 0.9rem; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem 2rem; }}
+.record .summary {{ font-size: 0.95rem; color: var(--graphite); min-width: 16rem; flex: 1 1 16rem; }}
+.record .summary strong {{ color: var(--ink); font-weight: 650; font-size: 1.05rem; }}
+.ticks {{ display: flex; align-items: flex-end; gap: 3px; flex: 2 1 22rem; }}
+.tick {{ flex: 1 1 0; max-width: 12px; min-width: 4px; height: 22px; border-radius: 1px; background: var(--ink); }}
+.tick.wrong {{ background: var(--down); height: 14px; }}
+.tick.pending {{ background: transparent; box-shadow: inset 0 0 0 1.5px var(--flat); height: 22px; }}
+.record .key {{ font-size: 0.8rem; color: var(--graphite); display: flex; gap: 1rem; }}
+.record .key i {{ display: inline-block; width: 8px; height: 12px; margin-right: 5px; vertical-align: -1px; background: var(--ink); }}
+.record .key i.w {{ background: var(--down); height: 8px; }}
+.record .key i.p {{ background: transparent; box-shadow: inset 0 0 0 1.5px var(--flat); }}
 
-    /* Rubber Stamp styles */
-    .stamp-confirmed {
-      color: var(--muted-teal);
-      border: 2px dashed var(--muted-teal);
-      padding: 2px 8px;
-      font-family: 'Special Elite', monospace;
-      font-weight: bold;
-      text-transform: uppercase;
-      display: inline-block;
-      transform: rotate(-3deg);
-      border-radius: 4px;
-      font-size: 11px;
-      letter-spacing: 1px;
-      background-color: rgba(58, 125, 110, 0.05);
-    }
-    .stamp-wrong {
-      color: var(--evidence-red);
-      border: 2px dashed var(--evidence-red);
-      padding: 2px 8px;
-      font-family: 'Special Elite', monospace;
-      font-weight: bold;
-      text-transform: uppercase;
-      display: inline-block;
-      transform: rotate(3deg);
-      border-radius: 4px;
-      font-size: 11px;
-      letter-spacing: 1px;
-      background-color: rgba(139, 38, 53, 0.05);
-    }
-    .stamp-pending {
-      color: var(--brass-accent);
-      border: 2px dashed var(--brass-accent);
-      padding: 2px 8px;
-      font-family: 'Special Elite', monospace;
-      font-weight: bold;
-      text-transform: uppercase;
-      display: inline-block;
-      border-radius: 4px;
-      font-size: 11px;
-      letter-spacing: 1px;
-      background-color: rgba(201, 162, 39, 0.05);
-    }
+/* Tabs */
+.stTabs [data-baseweb="tab-list"] {{ gap: 1.8rem; border-bottom: 1px solid var(--rule); }}
+.stTabs [data-baseweb="tab"] {{ padding: 0.6rem 0; font-size: 0.98rem; color: var(--graphite); background: transparent; }}
+.stTabs [aria-selected="true"] {{ color: var(--ink); font-weight: 650; }}
+.stTabs [data-baseweb="tab-highlight"] {{ background-color: var(--ink); height: 2px; }}
+.stTabs [data-baseweb="tab-border"] {{ display: none; }}
 
-    /* Manila Folder Tabs styling */
-    .stTabs [data-baseweb="tab-list"] {
-      gap: 8px !important;
-      background-color: transparent !important;
-      border-bottom: 2px solid var(--panel-surface) !important;
-    }
-    .stTabs [data-baseweb="tab"] {
-      font-family: 'Special Elite', monospace !important;
-      background-color: var(--panel-surface) !important;
-      color: #718096 !important;
-      border-top-left-radius: 6px !important;
-      border-top-right-radius: 6px !important;
-      border-bottom-left-radius: 0px !important;
-      border-bottom-right-radius: 0px !important;
-      padding: 10px 22px !important;
-      border: 1px solid rgba(255,255,255,0.03) !important;
-      border-bottom: none !important;
-      font-size: 13px !important;
-      letter-spacing: 1px !important;
-      transition: all 0.2s ease !important;
-    }
-    .stTabs [aria-selected="true"] {
-      background-color: var(--aged-paper) !important;
-      color: var(--ink-black) !important;
-      border-color: var(--aged-paper) !important;
-      font-weight: bold !important;
-    }
+/* Figures row */
+.figures {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); margin: 0.6rem 0 1.6rem; }}
+.figure {{ padding: 0.2rem 1.4rem 0.2rem 0; margin-right: 1.4rem; border-right: 1px solid var(--rule); }}
+.figure:last-child {{ border-right: none; }}
+.figure .v {{ font-stretch: 118%; font-weight: 760; font-size: 2rem; line-height: 1.1; color: var(--ink); }}
+.figure .n {{ color: var(--graphite); font-size: 0.88rem; line-height: 1.4; margin-top: 0.25rem; max-width: 30ch; }}
+.figure .n .pos {{ color: var(--up); font-weight: 600; }}
+.figure .n .neg {{ color: var(--down); font-weight: 600; }}
 
-    /* General metric overrides */
-    [data-testid="stMetricValue"] {
-      color: var(--brass-accent) !important;
-      font-family: 'IBM Plex Mono', monospace !important;
-    }
+/* Tables */
+.ledger-wrap {{ overflow-x: auto; margin-top: 0.6rem; }}
+table.ledger {{ width: 100%; border-collapse: collapse; font-size: 0.9rem; color: var(--ink); }}
+table.ledger th, table.ledger td {{ border: none; }}
+table.ledger th {{ text-align: left; font-weight: 600; color: var(--graphite); padding: 0.55rem 0.8rem;
+  border-bottom: 1.5px solid var(--ink); white-space: nowrap; }}
+table.ledger td {{ padding: 0.5rem 0.8rem; border-bottom: 1px solid var(--rule); white-space: nowrap; }}
+table.ledger td.num, table.ledger th.num {{ text-align: right; }}
+table.ledger tbody tr:hover {{ background: var(--slip); }}
+.dirword {{ font-weight: 650; }}
+.result {{ display: inline-flex; align-items: center; gap: 0.4rem; }}
+.result::before {{ content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }}
+.result.hit {{ color: var(--up); }} .result.miss {{ color: var(--down); }}
+.result.wait {{ color: var(--flat); }} .result.wait::before {{ background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }}
+.note {{ color: var(--graphite); font-size: 0.9rem; line-height: 1.5; max-width: 72ch; }}
+.empty {{ border: 1px dashed var(--rule); padding: 1.4rem; color: var(--graphite); font-size: 0.95rem; }}
+
+@media (max-width: 640px) {{
+  .ingot-face {{ padding: 1.2rem 1.6rem; }}
+  .freshness {{ text-align: left; }}
+  .figure {{ border-right: none; border-bottom: 1px solid var(--rule); padding: 0.7rem 0; margin-right: 0; }}
+}}
 </style>
 """, unsafe_allow_html=True)
 
-# Title Header
-st.markdown('<div class="case-header" style="color: var(--brass-accent); font-size: 14px; letter-spacing: 2px; margin-top: 10px;">CASE #XAUUSD-001 · STATUS: ACTIVE</div>', unsafe_allow_html=True)
-st.title("🕵️‍♂️ Stock Holmes: Case Board")
-st.markdown("A Time-Series Intelligence System for Short-Horizon Gold Spot Price Direction.")
+
+def style_fig(fig, height=380, legend=True):
+    """Apply the dashboard's chart styling to a Plotly figure."""
+    fig.update_layout(
+        height=height,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family=FONT_STACK, color=INK, size=12),
+        margin=dict(l=8, r=8, t=12, b=8, autoexpand=True),
+        hoverlabel=dict(bgcolor=PAPER, bordercolor=RULE, font=dict(family=FONT_STACK, color=INK)),
+        showlegend=legend,
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0,
+                    bgcolor="rgba(0,0,0,0)", font=dict(size=12, color=GRAPHITE)),
+    )
+    axis = dict(automargin=True, gridcolor=RULE, gridwidth=0.6, zeroline=False, linecolor=RULE,
+                tickfont=dict(color=GRAPHITE, size=11), title_font=dict(color=GRAPHITE, size=12))
+    fig.update_xaxes(**axis)
+    fig.update_yaxes(**axis)
+    return fig
+
+
+def show_fig(fig):
+    st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False})
+
+
+def empty_note(text):
+    st.markdown(f'<div class="empty">{html_lib.escape(text)}</div>', unsafe_allow_html=True)
+
 
 # Sidebar setup
-st.sidebar.header("⚙️ Pipeline Management")
+st.sidebar.markdown("### Pipeline")
+st.sidebar.caption("Refresh the data, retrain the model, or make a new call by hand. The scheduled job does this every five minutes on its own.")
 
 # Helper to load .env manually if present
 def load_env_dashboard():
@@ -218,12 +254,12 @@ else:
 # Render a text input for Twelve Data API Key
 api_key = st.sidebar.text_input("Twelve Data API Key", value=api_key_default, type="password")
 
-if st.sidebar.button("🔄 Ingest Latest Data"):
-    with st.spinner("Fetching live candles from Twelve Data (XAUUSD + EURUSD + USDJPY)..."):
+if st.sidebar.button("Fetch latest prices"):
+    with st.spinner("Fetching gold, EUR/USD and USD/JPY candles from Twelve Data…"):
         try:
             results = fetch_and_cache_multi(api_key=api_key)
             total_inserted = sum(v for v in results.values() if v > 0)
-            st.sidebar.success(f"Fetched and cached {total_inserted} new candles across {len(results)} symbols!")
+            st.sidebar.success(f"Stored {total_inserted} new candles across {len(results)} symbols.")
             for sym, count in results.items():
                 if count >= 0:
                     st.sidebar.text(f"  {sym}: {count} new candles")
@@ -233,32 +269,32 @@ if st.sidebar.button("🔄 Ingest Latest Data"):
         except Exception as e:
             import sys
             print(f"Ingestion error: {e}", file=sys.stderr)
-            st.sidebar.error("Ingestion failed. (Operation blocked or invalid key)")
+            st.sidebar.error("Couldn't fetch prices. Check the API key and try again.")
 
-if st.sidebar.button("🤖 Retrain LightGBM"):
-    with st.spinner("Rebuilding features and training walk-forward pipeline..."):
+if st.sidebar.button("Retrain model"):
+    with st.spinner("Rebuilding features and retraining. This takes a minute…"):
         try:
             metrics = train_pipeline()
-            st.sidebar.success(f"Trained! Test Acc: {metrics.get('accuracy', 0.0):.1%}")
+            st.sidebar.success(f"Retrained. Test accuracy {metrics.get('accuracy', 0.0):.1%}.")
             st.cache_data.clear()
         except Exception as e:
             import sys
             print(f"Training error: {e}", file=sys.stderr)
-            st.sidebar.error("Training failed. (Check database/log files)")
+            st.sidebar.error("Retraining failed. Check that the database has candles, then see the server log.")
 
-if st.sidebar.button("🎯 Run Inference (Predict)"):
-    with st.spinner("Generating fresh 5-minute predictions..."):
+if st.sidebar.button("Make a call now"):
+    with st.spinner("Making a five-minute call…"):
         try:
             res = predict_latest()
             if res:
-                st.sidebar.success("Latest prediction saved!")
+                st.sidebar.success("New call saved.")
                 st.cache_data.clear()
             else:
-                st.sidebar.warning("Inference executed but returned no prediction (likely missing history).")
+                st.sidebar.warning("No call was made. There may not be enough recent price history yet.")
         except Exception as e:
             import sys
             print(f"Inference error: {e}", file=sys.stderr)
-            st.sidebar.error("Inference failed. (Insufficient history or model missing)")
+            st.sidebar.error("Couldn't make a call. Retrain the model or fetch more prices first.")
 
 def sync_data_from_github():
     import urllib.request
@@ -391,481 +427,388 @@ def load_dashboard_data():
 preds, candles, train_metrics = load_dashboard_data()
 
 # ----------------- SIDEBAR DIAGNOSTICS -----------------
-st.sidebar.markdown("---")
-st.sidebar.markdown("**🔍 Case Board Statistics**")
-st.sidebar.text(f"Total Leads Logged: {len(preds)}")
-st.sidebar.text(f"Total Evidence Candles: {len(candles)}")
+st.sidebar.divider()
+st.sidebar.markdown(
+    f'<div class="note">{len(preds):,} calls logged<br>{len(candles):,} five-minute candles stored</div>',
+    unsafe_allow_html=True,
+)
 
 # Check if we have data to display
 if candles.empty:
-    st.warning("⚠️ Local database is empty. Please use the sidebar to 'Ingest Latest Data' to build the initial database.")
+    st.markdown('<div class="masthead"><div><h1 class="wordmark">Stock Holmes</h1></div></div>', unsafe_allow_html=True)
+    empty_note("There are no price candles yet. Open the sidebar, add a Twelve Data API key and choose Fetch latest prices to build the database.")
     st.stop()
 
-# ----------------- SECTION 1: LIVE CASE FILE TERMINAL -----------------
-st.markdown("### 🖥️ Live Case File Terminal")
-col1, col2, col3 = st.columns(3)
 
-# Latest candle
+def fmt_time(ts, with_date=True):
+    try:
+        t = pd.Timestamp(ts)
+    except Exception:
+        return str(ts)
+    return t.strftime("%-d %b %Y, %H:%M") if with_date else t.strftime("%H:%M")
+
+
+def dir_label(pred_dir):
+    return "UP" if pred_dir == 1 else "DOWN" if pred_dir == -1 else "FLAT"
+
+
+ARROWS = {
+    "UP": '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1 L9.5 9 H0.5 Z" fill="currentColor"/></svg>',
+    "DOWN": '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 9 L9.5 1 H0.5 Z" fill="currentColor"/></svg>',
+    "FLAT": '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="3.8" width="9" height="2.4" fill="currentColor"/></svg>',
+}
+
 latest_candle = candles.iloc[-1]
-col1.markdown(f'<div class="evidence-card evidence-card-1"><h4 style="margin: 0; font-size: 13px; letter-spacing: 1px; color: var(--brass-accent);">💵 CURRENT GOLD SPOT</h4><h2 style="font-family: \'IBM Plex Mono\', monospace; font-size: 32px; margin: 10px 0; color: var(--aged-paper);">${latest_candle["close"]:,.2f}</h2><p style="color: #64748b; font-size: 12px; margin: 0;">Case Log: {latest_candle["timestamp"]} UTC</p></div>', unsafe_allow_html=True)
+latest_ts = pd.Timestamp(latest_candle["timestamp"])
+age_hours = (pd.Timestamp.now('UTC').tz_localize(None) - latest_ts).total_seconds() / 3600
+is_fresh = age_hours < 1
 
-# Latest prediction
+# ----------------- MASTHEAD -----------------
+st.markdown(
+    f"""
+<div class="masthead">
+  <div>
+    <h1 class="wordmark">Stock Holmes</h1>
+    <p>Calls on where spot gold will be five minutes from now, made by a LightGBM model and checked against what actually happened.</p>
+  </div>
+  <div class="freshness">
+    <span class="live-dot{'' if is_fresh else ' stale'}"></span><strong>{'Updating' if is_fresh else 'Market quiet'}</strong><br>
+    Prices through {fmt_time(latest_ts)} UTC
+  </div>
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+# ----------------- HERO: THE INGOT AND THE CALL -----------------
+col_ingot, col_call = st.columns([1.3, 1], gap="large", vertical_alignment="center")
+
+dollars, cents = f"{latest_candle['close']:,.2f}".split(".")
+col_ingot.markdown(
+    f"""
+<div class="ingot" role="img" aria-label="Gold spot price ${latest_candle['close']:,.2f}">
+  <div class="ingot-face">
+    <div class="mark">XAU / USD spot</div>
+    <div class="price">${dollars}<span class="cents">.{cents}</span></div>
+    <div class="stamp-line">Last candle closed {fmt_time(latest_ts)} UTC</div>
+  </div>
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+resolved_all = pd.DataFrame()
+if not preds.empty and "status" in preds.columns:
+    resolved_all = preds[preds["status"] == "RESOLVED"]
+
 if not preds.empty:
     latest_pred = preds.iloc[0]
-    pred_dir = latest_pred["predicted_direction"]
-    conf = latest_pred["confidence"]
-    
-    meta_conf_val = latest_pred.get("meta_confidence")
-    meta_info = ""
-    if pd.notna(meta_conf_val) and meta_conf_val is not None:
-        meta_info = f" | Trust: {float(meta_conf_val):.1%}"
-    
-    if pred_dir == 1:
-        color = "var(--muted-teal)"
-        dir_text = "📈 UP LEAD"
-    elif pred_dir == -1:
-        color = "var(--evidence-red)"
-        dir_text = "📉 DOWN LEAD"
-    else:
-        color = "var(--brass-accent)"
-        dir_text = "➡️ FLAT LEAD"
-        
-    col2.markdown(f'<div class="evidence-card evidence-card-2"><h4 style="margin: 0; font-size: 13px; letter-spacing: 1px; color: var(--brass-accent);">🕵️‍♂️ FORECAST LEAD (5M)</h4><h2 style="font-family: \'Special Elite\', monospace; font-size: 32px; margin: 10px 0; color: {color};">{dir_text}</h2><p style="color: #64748b; font-size: 12px; margin: 0;">Certainty: {conf:.1%}{meta_info}</p></div>', unsafe_allow_html=True)
-    
-    # SVG Certainty Polygraph Gauge
-    angle = (conf - 0.5) * 140.0
-    gauge_html = (
-        f'<div class="evidence-card evidence-card-3" style="height: 100%;">'
-        f'<h4 style="margin: 0; font-size: 13px; letter-spacing: 1px; text-align: center; color: var(--brass-accent);">📊 CERTAINTY GAUGE</h4>'
-        f'<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 10px;">'
-        f'<svg width="150" height="55" viewBox="0 0 160 80">'
-        f'<path d="M 20 70 A 60 60 0 0 1 140 70" fill="none" stroke="#2a303c" stroke-width="8" stroke-linecap="round"/>'
-        f'<path d="M 20 70 A 60 60 0 0 1 140 70" fill="none" stroke="var(--brass-accent)" stroke-width="2" stroke-dasharray="2 4"/>'
-        f'<circle cx="80" cy="70" r="6" fill="var(--brass-accent)"/>'
-        f'<line class="gauge-needle" x1="80" y1="70" x2="80" y2="20" stroke="var(--evidence-red)" stroke-width="4" stroke-linecap="round" transform="rotate({angle}, 80, 70)"/>'
-        f'</svg>'
-        f'<div style="font-family: \'IBM Plex Mono\', monospace; font-size: 11px; color: #64748b; margin-top: 2px;">'
-        f'DOWN: {latest_pred["prob_down"]:.0%} | FLAT: {latest_pred["prob_flat"]:.0%} | UP: {latest_pred["prob_up"]:.0%}'
-        f'</div>'
-        f'</div>'
-        f'</div>'
-    )
-    col3.markdown(gauge_html, unsafe_allow_html=True)
-else:
-    col2.markdown('<div class="evidence-card evidence-card-2"><h4 style="margin: 0; font-size: 13px; letter-spacing: 1px; color: var(--brass-accent);">🕵️‍♂️ FORECAST LEAD (5M)</h4><h2 style="font-family: \'Special Elite\', monospace; font-size: 20px; margin: 15px 0; color: var(--brass-accent);">INSUFFICIENT EVIDENCE</h2></div>', unsafe_allow_html=True)
-    col3.markdown('<div class="evidence-card evidence-card-3"><h4 style="margin: 0; font-size: 13px; letter-spacing: 1px; color: var(--brass-accent); text-align: center;">📊 CERTAINTY GAUGE</h4><h2 style="font-family: \'Special Elite\', monospace; font-size: 20px; margin: 15px 0; color: var(--brass-accent); text-align: center;">NO LOGS YET</h2></div>', unsafe_allow_html=True)
+    call = dir_label(latest_pred["predicted_direction"])
+    conf = float(latest_pred["confidence"])
+    p_down, p_flat, p_up = (float(latest_pred.get(k, 0) or 0) for k in ("prob_down", "prob_flat", "prob_up"))
+    total = (p_down + p_flat + p_up) or 1.0
 
-# ----------------- SECTION 2: CHARTS & MOVEMENT -----------------
-st.markdown("---")
-tab1, tab2, tab3, tab4 = st.tabs([
-    "📂 Evidence Timeline", 
-    "📈 Case Backtests", 
-    "🎯 Leads vs Outcomes", 
-    "📋 Case File Ledger"
-])
+    meta_conf_val = latest_pred.get("meta_confidence")
+    trust_txt = ""
+    if pd.notna(meta_conf_val) and meta_conf_val is not None:
+        trust_txt = f" The second-opinion model trusts this call <strong>{float(meta_conf_val):.0%}</strong>."
+
+    target = latest_pred.get("target_timestamp")
+    when_txt = f"Made at {fmt_time(latest_pred['timestamp'], False)}"
+    if pd.notna(target) and target is not None:
+        when_txt += f", settles at {fmt_time(target, False)} UTC"
+    status = latest_pred.get("status", "PENDING")
+    if status == "RESOLVED":
+        hit = latest_pred["predicted_direction"] == latest_pred["actual_direction"]
+        settle_txt = " It has settled: <strong>right</strong>." if hit else " It has settled: <strong>wrong</strong>."
+    else:
+        settle_txt = ""
+
+    col_call.markdown(
+        f"""
+<div class="call">
+  <p class="label">Next five minutes</p>
+  <div class="verdict" style="color: {DIR_COLOR[call]}">{ARROWS[call]}{DIR_WORD[call]}</div>
+  <p class="detail">{when_txt}. The model gives it <strong>{conf:.1%}</strong>.{trust_txt}{settle_txt}</p>
+  <div class="split" aria-hidden="true">
+    <span style="width:{p_down / total:.2%}; background:{DOWN}"></span>
+    <span style="width:{p_flat / total:.2%}; background:{FLAT}"></span>
+    <span style="width:{p_up / total:.2%}; background:{UP}"></span>
+  </div>
+  <div class="split-legend">
+    <span style="color:{DOWN}">Down <b>{p_down:.0%}</b></span>
+    <span>Flat <b>{p_flat:.0%}</b></span>
+    <span style="color:{UP}">Up <b>{p_up:.0%}</b></span>
+  </div>
+</div>
+""",
+        unsafe_allow_html=True,
+    )
+
+    # ----------------- RECENT CALLS STRIP -----------------
+    # The newest calls are often still waiting; show settled ones, plus whatever is open right now.
+    waiting = preds.head(6)
+    waiting = waiting[waiting.get("status", pd.Series("RESOLVED", index=waiting.index)) != "RESOLVED"]
+    recent = pd.concat([waiting, resolved_all.head(48 - len(waiting))]).iloc[::-1]
+    ticks = []
+    for _, r in recent.iterrows():
+        if r.get("status") != "RESOLVED" or pd.isna(r.get("actual_direction")):
+            cls, word = "pending", "waiting"
+        elif r["predicted_direction"] == r["actual_direction"]:
+            cls, word = "", "right"
+        else:
+            cls, word = "wrong", "wrong"
+        ticks.append(f'<span class="tick {cls}" title="{r["timestamp"]}: {DIR_WORD[dir_label(r["predicted_direction"])]}, {word}"></span>')
+
+    if len(resolved_all):
+        last20 = resolved_all.head(20)
+        right = int((last20["predicted_direction"] == last20["actual_direction"]).sum())
+        summary = f"<strong>{right} of the last {len(last20)}</strong> settled calls were right."
+    else:
+        summary = "No calls have settled yet."
+
+    st.markdown(
+        f"""
+<div class="record">
+  <div class="summary">{summary}<br>Each bar is one call, newest on the right.</div>
+  <div class="ticks">{''.join(ticks)}</div>
+  <div class="key"><span><i></i>Right</span><span><i class="w"></i>Wrong</span><span><i class="p"></i>Waiting</span></div>
+</div>
+""",
+        unsafe_allow_html=True,
+    )
+else:
+    col_call.markdown(
+        '<div class="call"><p class="label">Next five minutes</p>'
+        '<p class="detail">No calls yet. Choose Make a call now in the sidebar once there is enough price history.</p></div>',
+        unsafe_allow_html=True,
+    )
+
+# ----------------- TABS -----------------
+tab1, tab2, tab3, tab4 = st.tabs(["Price", "Calls against outcomes", "Model report", "Call log"])
 
 with tab1:
-    st.markdown("#### XAUUSD Recent Price Activity")
-    # Take last 100 candles
-    recent_candles = candles.tail(100).copy()
+    recent_candles = candles.tail(120).copy()
     recent_candles["timestamp"] = pd.to_datetime(recent_candles["timestamp"])
-    
-    fig, ax = plt.subplots(figsize=(10, 4))
-    ax.plot(recent_candles["timestamp"], recent_candles["close"], label="Spot Gold Price", color="#E8DCC0")
-    ax.set_facecolor("#0E1015")
-    fig.patch.set_facecolor("#0E1015")
-    
-    # Use RGBA tuples for matplotlib colors to prevent ValueError
-    spine_color = (232/255, 220/255, 192/255, 0.15)
-    grid_color = (232/255, 220/255, 192/255, 0.05)
-    
-    ax.spines['bottom'].set_color(spine_color)
-    ax.spines['top'].set_color(spine_color)
-    ax.spines['left'].set_color(spine_color)
-    ax.spines['right'].set_color(spine_color)
-    ax.tick_params(colors='#E8DCC0')
-    ax.grid(True, color=grid_color, linestyle='--')
-    ax.legend(facecolor='#1C2128', edgecolor='none', labelcolor='#E8DCC0')
-    st.pyplot(fig)
+    lo, hi = recent_candles["low"].min(), recent_candles["high"].max()
+    first, last = recent_candles["close"].iloc[0], recent_candles["close"].iloc[-1]
+    move = (last - first) / first if first else 0
+    st.markdown(
+        f'<p class="note" style="margin-top:0.8rem">The last ten hours of five-minute candles. '
+        f'Gold moved <strong style="color:{UP if move >= 0 else DOWN}">{move:+.2%}</strong>, '
+        f'trading between ${lo:,.2f} and ${hi:,.2f}.</p>',
+        unsafe_allow_html=True,
+    )
+    # Plot on a category axis so overnight and weekend gaps don't leave empty stretches.
+    fig = go.Figure(go.Candlestick(
+        x=recent_candles["timestamp"].dt.strftime("%-d %b %H:%M"),
+        open=recent_candles["open"], high=recent_candles["high"],
+        low=recent_candles["low"], close=recent_candles["close"],
+        increasing=dict(line=dict(color=UP, width=1), fillcolor=UP),
+        decreasing=dict(line=dict(color=DOWN, width=1), fillcolor=DOWN),
+        name="XAU/USD",
+    ))
+    fig.update_layout(xaxis_rangeslider_visible=False)
+    fig.update_xaxes(type="category", nticks=8, showgrid=False)
+    fig.update_yaxes(tickprefix="$", tickformat=",.0f", side="right")
+    show_fig(style_fig(fig, height=420, legend=False))
 
 with tab2:
-    st.markdown("#### Performance Metrics")
-    
-    if train_metrics:
-        m_col1, m_col2, m_col3 = st.columns(3)
-        m_col1.metric("Combined Accuracy", f"{train_metrics.get('accuracy', 0.0):.1%}", 
-                      delta=f"{train_metrics.get('accuracy', 0.0) - train_metrics.get('naive_flat_accuracy', 0.0):.1%} vs Flat Baseline")
-        m_col2.metric("Naive Directional Sign Accuracy", f"{train_metrics.get('naive_sign_accuracy', 0.0):.1%}")
-        m_col3.metric("High-Confidence Accuracy (>55%)", f"{train_metrics.get('high_confidence_accuracy', 0.0):.1%}",
-                      delta=f"{train_metrics.get('high_confidence_count', 0)} samples")
-        
-        # --- Binary Model Per-Detector Metrics ---
-        st.markdown("#### 🎯 Binary Detector Metrics (UP / DOWN / META)")
-        det_col1, det_col2, det_col3 = st.columns(3)
-        
-        with det_col1:
-            st.markdown("""
-            <div class="evidence-card" style="height: 100%;">
-                <h4 style="margin: 0; font-size: 13px; color: var(--brass-accent);">📈 UP-Detector</h4>
-                <p style="margin: 8px 0 4px 0;">Precision: <b>{:.1%}</b></p>
-                <p style="margin: 4px 0;">Recall: <b>{:.1%}</b></p>
-                <p style="margin: 4px 0;">F1 Score: <b>{:.1%}</b></p>
-                <p style='color: #64748b; margin: 4px 0; font-size: 11px;'>Threshold: {:.2f}</p>
-            </div>
-            """.format(
-                train_metrics.get("up_precision", 0.0),
-                train_metrics.get("up_recall", 0.0),
-                train_metrics.get("up_f1", 0.0),
-                train_metrics.get("up_threshold", 0.5),
-            ), unsafe_allow_html=True)
-        
-        with det_col2:
-            st.markdown("""
-            <div class="evidence-card" style="height: 100%;">
-                <h4 style="margin: 0; font-size: 13px; color: var(--brass-accent);">📉 DOWN-Detector</h4>
-                <p style="margin: 8px 0 4px 0;">Precision: <b>{:.1%}</b></p>
-                <p style="margin: 4px 0;">Recall: <b>{:.1%}</b></p>
-                <p style="margin: 4px 0;">F1 Score: <b>{:.1%}</b></p>
-                <p style='color: #64748b; margin: 4px 0; font-size: 11px;'>Threshold: {:.2f}</p>
-            </div>
-            """.format(
-                train_metrics.get("down_precision", 0.0),
-                train_metrics.get("down_recall", 0.0),
-                train_metrics.get("down_f1", 0.0),
-                train_metrics.get("down_threshold", 0.5),
-            ), unsafe_allow_html=True)
-            
-        with det_col3:
-            st.markdown("""
-            <div class="evidence-card" style="height: 100%;">
-                <h4 style="margin: 0; font-size: 13px; color: var(--brass-accent);">🛡️ Meta-Model Filter</h4>
-                <p style="margin: 8px 0 4px 0;">Precision (Trust Acc): <b>{:.1%}</b></p>
-                <p style="margin: 4px 0;">Filter Rate: <b>{:.1%}</b></p>
-                <p style="margin: 4px 0;">Acted-upon Acc: <b>{:.1%}</b></p>
-                <p style='color: #64748b; margin: 4px 0; font-size: 11px;'>Trust Threshold: {:.2f}</p>
-            </div>
-            """.format(
-                train_metrics.get("meta_precision", 0.0),
-                train_metrics.get("meta_filter_rate", 0.0),
-                train_metrics.get("meta_acted_accuracy", 0.0),
-                train_metrics.get("meta_trust_threshold", 0.5),
-            ), unsafe_allow_html=True)
-        
-        # --- Class Distribution ---
-        test_dist = train_metrics.get("test_class_distribution", {})
-        if test_dist:
-            st.markdown("#### 📊 Combined Test Set Class Distribution")
-            dist_labels = {"1": "UP", "0": "FLAT", "-1": "DOWN"}
-            dist_data = {dist_labels.get(k, k): v for k, v in test_dist.items()}
-            
-            fig_dist, ax_dist = plt.subplots(figsize=(6, 3))
-            colors_dist = {"UP": "#3A7D6E", "FLAT": "#718096", "DOWN": "#8B2635"}
-            bars = ax_dist.bar(
-                dist_data.keys(), 
-                dist_data.values(),
-                color=[colors_dist.get(k, "#C9A227") for k in dist_data.keys()]
-            )
-            ax_dist.set_ylabel("Proportion", color="#E8DCC0", family="IBM Plex Sans")
-            ax_dist.set_facecolor("#0E1015")
-            fig_dist.patch.set_facecolor("#0E1015")
-            ax_dist.tick_params(colors='#E8DCC0')
-            
-            spine_color = (232/255, 220/255, 192/255, 0.15)
-            for spine in ax_dist.spines.values():
-                spine.set_color(spine_color)
-            for bar, val in zip(bars, dist_data.values()):
-                ax_dist.text(bar.get_x() + bar.get_width()/2., bar.get_height() + 0.01,
-                           f'{val:.1%}', ha='center', va='bottom', color='#E8DCC0', fontsize=10)
-            st.pyplot(fig_dist)
-        
-        # --- Feature Importance ---
-        for model_name, display_name in [("up", "📈 UP-Detector"), ("down", "📉 DOWN-Detector")]:
-            feat_imp = train_metrics.get(f"{model_name}_feature_importance", {})
-            if feat_imp:
-                st.markdown(f"#### {display_name} — Top 10 Feature Importance")
-                sorted_feats = sorted(feat_imp.items(), key=lambda x: x[1], reverse=True)[:10]
-                feat_names = [f[0] for f in sorted_feats]
-                feat_vals = [f[1] for f in sorted_feats]
-                
-                fig_fi, ax_fi = plt.subplots(figsize=(8, 3.5))
-                ax_fi.barh(feat_names[::-1], feat_vals[::-1], color="#C9A227")
-                ax_fi.set_xlabel("Gain", color="#E8DCC0", family="IBM Plex Sans")
-                ax_fi.set_facecolor("#0E1015")
-                fig_fi.patch.set_facecolor("#0E1015")
-                ax_fi.tick_params(colors='#E8DCC0')
-                for spine in ax_fi.spines.values():
-                    spine.set_color(spine_color)
-                st.pyplot(fig_fi)
-        
-        # Cumulative P&L chart
-        st.markdown("#### Cumulative Returns (Walk-Forward Test Window)")
-        backtest_data = train_metrics.get("backtest", {})
-        if backtest_data:
-            bt_df = pd.DataFrame({
-                "Timestamp": pd.to_datetime(backtest_data["timestamps"]),
-                "Model Strategy": backtest_data["model_cumulative_returns"],
-                "Naive Sign Baseline": backtest_data["baseline_cumulative_returns"]
-            })
-            
-            fig_bt, ax_bt = plt.subplots(figsize=(10, 4.5))
-            ax_bt.plot(bt_df["Timestamp"], bt_df["Model Strategy"], label="Stock Holmes v3 Strategy", color="#3A7D6E", linewidth=2)
-            ax_bt.plot(bt_df["Timestamp"], bt_df["Naive Sign Baseline"], label="Naive Sign Carry-Forward", color="#8B2635", linestyle="--")
-            ax_bt.set_facecolor("#0E1015")
-            fig_bt.patch.set_facecolor("#0E1015")
-            
-            grid_color = (232/255, 220/255, 192/255, 0.05)
-            ax_bt.spines['bottom'].set_color(spine_color)
-            ax_bt.spines['top'].set_color(spine_color)
-            ax_bt.spines['left'].set_color(spine_color)
-            ax_bt.spines['right'].set_color(spine_color)
-            ax_bt.tick_params(colors='#E8DCC0')
-            ax_bt.grid(True, color=grid_color, linestyle='--')
-            ax_bt.legend(facecolor='#1C2128', edgecolor='none', labelcolor='#E8DCC0')
-            st.pyplot(fig_bt)
-        else:
-            st.warning("No walk-forward backtesting metrics found. Please Retrain model to generate backtest logs.")
+    if len(resolved_all) < 1:
+        empty_note("No calls have settled yet. Each call settles five minutes after it is made, once the next price comes in.")
     else:
-        st.markdown('<div style="font-family: \'Special Elite\', monospace; padding: 20px; text-align: center; border: 1px dashed var(--brass-accent); color: var(--brass-accent);">INSUFFICIENT EVIDENCE — awaiting more resolved cases</div>', unsafe_allow_html=True)
+        window = st.segmented_control(
+            "Show the most recent",
+            ["1 hour", "6 hours", "24 hours", "Everything"],
+            default="6 hours",
+        ) or "6 hours"
+
+        resolved_preds = resolved_all.copy()
+        resolved_preds["target_dt"] = pd.to_datetime(resolved_preds["target_timestamp"])
+        resolved_preds = resolved_preds.sort_values(by="target_dt")
+        # Measure the window back from the newest settled call, so quiet markets still show data.
+        hours = {"1 hour": 1, "6 hours": 6, "24 hours": 24}.get(window)
+        if hours:
+            cutoff = resolved_preds["target_dt"].max() - pd.Timedelta(hours=hours)
+            resolved_preds = resolved_preds[resolved_preds["target_dt"] >= cutoff]
+
+        if len(resolved_preds) < 2:
+            empty_note("Fewer than two calls settled in this window. Pick a longer one.")
+        else:
+            hits = resolved_preds["predicted_direction"] == resolved_preds["actual_direction"]
+            last_20 = hits.tail(20)
+            st.markdown(
+                f"""
+<div class="figures">
+  <div class="figure"><div class="v">{last_20.mean():.0%}</div><div class="n">right over the last {len(last_20)} calls in this window</div></div>
+  <div class="figure"><div class="v">{hits.mean():.0%}</div><div class="n">right across all {len(resolved_preds):,} calls in this window</div></div>
+</div>
+""",
+                unsafe_allow_html=True,
+            )
+
+            fig_pa = go.Figure()
+            fig_pa.add_trace(go.Scatter(
+                x=resolved_preds["target_timestamp"], y=resolved_preds["actual_close"],
+                mode="lines", name="Price at settlement", line=dict(color=INK, width=1.4),
+                hovertemplate="%{x}<br>$%{y:,.2f}<extra></extra>",
+            ))
+
+            threads = {True: ([], []), False: ([], [])}
+            for _, row in resolved_preds.iterrows():
+                y0, y1 = row["spot_price_at_prediction"], row["actual_close"]
+                if pd.isna(y0) or pd.isna(y1) or y0 == 0 or y1 == 0:
+                    continue
+                xs, ys = threads[bool(row["predicted_direction"] == row["actual_direction"])]
+                xs.extend([row["timestamp"], row["target_timestamp"], None])
+                ys.extend([y0, y1, None])
+
+            if threads[True][0]:
+                fig_pa.add_trace(go.Scatter(x=threads[True][0], y=threads[True][1], mode="lines",
+                                            line=dict(color=GOLD, width=1), name="Right call", hoverinfo="skip"))
+            if threads[False][0]:
+                fig_pa.add_trace(go.Scatter(x=threads[False][0], y=threads[False][1], mode="lines",
+                                            line=dict(color=DOWN, width=1, dash="dot"), name="Wrong call", hoverinfo="skip"))
+
+            for pred_val, group in resolved_preds.groupby("predicted"):
+                color = DIR_COLOR.get(pred_val, FLAT)
+                fig_pa.add_trace(go.Scatter(
+                    x=group["timestamp"], y=group["spot_price_at_prediction"], mode="markers",
+                    name=f"Called {DIR_WORD.get(pred_val, pred_val).lower()}",
+                    marker=dict(symbol="circle", color=color, size=group["confidence"].map(lambda c: 5 + 8 * c).tolist(),
+                                line=dict(color=PAPER, width=1)),
+                    hoverinfo="text",
+                    hovertext=group.apply(
+                        lambda r: f"Called {DIR_WORD.get(r['predicted'], r['predicted']).lower()} at {r['timestamp']}"
+                                  f"<br>Price then ${r['spot_price_at_prediction']:,.2f}"
+                                  f"<br>Price at {r['target_timestamp']} ${r['actual_close']:,.2f}"
+                                  f"<br>Model probability {r['confidence']:.1%}",
+                        axis=1,
+                    ),
+                ))
+            fig_pa.update_yaxes(tickprefix="$", tickformat=",.0f", side="right")
+            show_fig(style_fig(fig_pa, height=460))
+            st.markdown(
+                '<p class="note">Each line joins the price when a call was made to the price five minutes later. '
+                'Gold lines were right, red dotted lines were wrong. Bigger dots mean the model was more sure.</p>',
+                unsafe_allow_html=True,
+            )
 
 with tab3:
-    st.markdown("#### Predicted vs. Actual Price Overlay")
-    
-    if preds.empty or "status" not in preds.columns:
-        st.info("No predictions logged yet.")
+    if not train_metrics:
+        empty_note("No model report yet. Choose Retrain model in the sidebar to train one and write its test results.")
     else:
-        # Filter to RESOLVED predictions
-        resolved_preds = preds[preds["status"] == "RESOLVED"].copy()
-        
-        if len(resolved_preds) < 1:
-            st.info("ℹ️ No resolved predictions yet to plot. Run ingestion and inference to resolve past predictions.")
+        m = train_metrics
+        acc, flat_acc = m.get("accuracy", 0.0), m.get("naive_flat_accuracy", 0.0)
+        edge = acc - flat_acc
+        edge_cls = "pos" if edge >= 0 else "neg"
+        st.markdown(
+            f"""
+<p class="note" style="margin-top:0.8rem">Results from the last training run, on {m.get('total_test_samples', 0):,} held-out calls the model never saw while learning.</p>
+<div class="figures">
+  <div class="figure"><div class="v">{acc:.1%}</div><div class="n">overall accuracy, <span class="{edge_cls}">{edge:+.1%}</span> against always guessing flat</div></div>
+  <div class="figure"><div class="v">{m.get('naive_sign_accuracy', 0.0):.1%}</div><div class="n">accuracy of simply repeating the last move</div></div>
+  <div class="figure"><div class="v">{m.get('high_confidence_accuracy', 0.0):.1%}</div><div class="n">accuracy when the model was more than 55% sure, over {m.get('high_confidence_count', 0):,} calls</div></div>
+</div>
+""",
+            unsafe_allow_html=True,
+        )
+
+        st.markdown("#### How each model performs")
+        rows = [
+            ("Up detector", m.get("up_precision", 0), m.get("up_recall", 0), m.get("up_f1", 0), m.get("up_threshold", 0.5)),
+            ("Down detector", m.get("down_precision", 0), m.get("down_recall", 0), m.get("down_f1", 0), m.get("down_threshold", 0.5)),
+            ("Second-opinion filter", m.get("meta_precision", 0), m.get("meta_recall", 0), m.get("meta_f1", 0), m.get("meta_trust_threshold", 0.5)),
+        ]
+        body = "".join(
+            f'<tr><td>{n}</td><td class="num">{p:.1%}</td><td class="num">{r:.1%}</td><td class="num">{f:.1%}</td><td class="num">{t:.2f}</td></tr>'
+            for n, p, r, f, t in rows
+        )
+        st.markdown(
+            f'<div class="ledger-wrap"><table class="ledger"><thead><tr><th>Model</th><th class="num">Precision</th>'
+            f'<th class="num">Recall</th><th class="num">F1</th><th class="num">Threshold</th></tr></thead><tbody>{body}</tbody></table></div>'
+            f'<p class="note" style="margin-top:0.7rem">The second-opinion filter set aside {m.get("meta_filter_rate", 0):.1%} of calls. '
+            f'The {m.get("meta_acted_count", 0):,} calls it kept were right {m.get("meta_acted_accuracy", 0):.1%} of the time.</p>',
+            unsafe_allow_html=True,
+        )
+
+        backtest_data = m.get("backtest", {})
+        st.markdown("#### Cumulative return over the test window")
+        if backtest_data:
+            ts = pd.to_datetime(backtest_data["timestamps"])
+            fig_bt = go.Figure()
+            fig_bt.add_trace(go.Scatter(x=ts, y=backtest_data["baseline_cumulative_returns"], name="Repeat the last move",
+                                        line=dict(color=FLAT, width=1.4, dash="dot")))
+            fig_bt.add_trace(go.Scatter(x=ts, y=backtest_data["model_cumulative_returns"], name="Follow the model",
+                                        line=dict(color=INK, width=2)))
+            fig_bt.add_hline(y=0, line=dict(color=GRAPHITE, width=0.8))
+            fig_bt.update_yaxes(tickformat=".2%", side="right")
+            show_fig(style_fig(fig_bt, height=360))
         else:
-            # Timeframe filter controls
-            timeframe = st.selectbox("Time Range Filter", ["Last 1 Hour", "Last 6 Hours", "Last 24 Hours", "All Available"], index=3)
-            
-            # Sort chronologically for charting
-            resolved_preds["target_dt"] = pd.to_datetime(resolved_preds["target_timestamp"])
-            resolved_preds = resolved_preds.sort_values(by="target_dt")
-            
-            # Apply time filter
-            if timeframe == "Last 1 Hour":
-                cutoff = pd.Timestamp.now() - pd.Timedelta(hours=1)
-                resolved_preds = resolved_preds[resolved_preds["target_dt"] >= cutoff]
-            elif timeframe == "Last 6 Hours":
-                cutoff = pd.Timestamp.now() - pd.Timedelta(hours=6)
-                resolved_preds = resolved_preds[resolved_preds["target_dt"] >= cutoff]
-            elif timeframe == "Last 24 Hours":
-                cutoff = pd.Timestamp.now() - pd.Timedelta(hours=24)
-                resolved_preds = resolved_preds[resolved_preds["target_dt"] >= cutoff]
-                
-            if len(resolved_preds) < 2:
-                st.warning("No resolved predictions in selected time range.")
-            else:
-                # Summary stats above the chart
-                last_20 = resolved_preds.tail(20)
-                correct_count = (last_20["predicted_direction"] == last_20["actual_direction"]).sum()
-                rolling_acc = correct_count / len(last_20) if len(last_20) > 0 else 0.0
-                
-                sc1, sc2 = st.columns(2)
-                sc1.metric("Rolling Accuracy (Last 20)", f"{rolling_acc:.1%}")
-                sc2.metric("Total Resolved Predictions", len(resolved_preds))
-                
-                # Plotly Chart Setup
-                fig_pa = go.Figure()
-                
-                # 1. Line chart of actual prices (Aged Paper color)
-                fig_pa.add_trace(go.Scatter(
-                    x=resolved_preds["target_timestamp"],
-                    y=resolved_preds["actual_close"],
-                    mode="lines",
-                    name="Actual Spot Close",
-                    line=dict(color="#E8DCC0", width=1.5)
-                ))
-                
-                # 2. Draw connecting string lines
-                correct_x = []
-                correct_y = []
-                incorrect_x = []
-                incorrect_y = []
-                
-                for _, row in resolved_preds.iterrows():
-                    x0 = row["timestamp"]
-                    y0 = row["spot_price_at_prediction"]
-                    x1 = row["target_timestamp"]
-                    y1 = row["actual_close"]
-                    
-                    if pd.isna(y0) or pd.isna(y1) or y0 == 0 or y1 == 0:
-                        continue
-                        
-                    is_correct = row["predicted_direction"] == row["actual_direction"]
-                    
-                    if is_correct:
-                        correct_x.extend([x0, x1, None])
-                        correct_y.extend([y0, y1, None])
-                    else:
-                        incorrect_x.extend([x0, x1, None])
-                        incorrect_y.extend([y0, y1, None])
-                
-                if correct_x:
-                    fig_pa.add_trace(go.Scatter(
-                        x=correct_x, y=correct_y,
-                        mode="lines",
-                        line=dict(color="#C9A227", width=1.0),
-                        name="Confirmed Lead Thread",
-                        hoverinfo="skip"
-                    ))
-                if incorrect_x:
-                    fig_pa.add_trace(go.Scatter(
-                        x=incorrect_x, y=incorrect_y,
-                        mode="lines",
-                        line=dict(color="#8B2635", width=1.0, dash="dash"),
-                        name="Flawed Lead Thread (Red String)",
-                        hoverinfo="skip"
-                    ))
-                
-                # 3. Scatter overlay for predictions at their entry points
-                colors = {"UP": "#3A7D6E", "DOWN": "#8B2635", "FLAT": "#718096"}
-                
-                for pred_val, group in resolved_preds.groupby("predicted"):
-                    color = colors.get(pred_val, "#718096")
-                    sizes = group["confidence"].map(lambda c: 8 + 8 * c).tolist()
-                    
-                    fig_pa.add_trace(go.Scatter(
-                        x=group["timestamp"],
-                        y=group["spot_price_at_prediction"],
-                        mode="markers",
-                        name=f"Lead: {pred_val} (Pin)",
-                        marker=dict(
-                            symbol="circle-dot",
-                            color=color,
-                            size=sizes,
-                            opacity=0.9,
-                            line=dict(color=color, width=1)
-                        ),
-                        hoverinfo="text",
-                        hovertext=group.apply(
-                            lambda r: f"Entry Time: {r['timestamp']}<br>Lead: {r['predicted']}<br>Base Price: ${r['spot_price_at_prediction']:.2f}<br>Resolution: {r['target_timestamp']}<br>Close: ${r['actual_close']:.2f}<br>Certainty: {r['confidence']:.1%}",
-                            axis=1
-                        )
-                    ))
-                    
-                fig_pa.update_layout(
-                    paper_bgcolor="#0E1015",
-                    plot_bgcolor="#0E1015",
-                    xaxis=dict(
-                        gridcolor="rgba(232, 220, 192, 0.05)",
-                        tickcolor="#E8DCC0",
-                        tickfont=dict(color="#E8DCC0", family="IBM Plex Mono")
-                    ),
-                    yaxis=dict(
-                        gridcolor="rgba(232, 220, 192, 0.05)",
-                        tickcolor="#E8DCC0",
-                        tickfont=dict(color="#E8DCC0", family="IBM Plex Mono"),
-                        title=dict(text="Price (USD)", font=dict(color="#E8DCC0", family="Special Elite", size=12))
-                    ),
-                    legend=dict(
-                        font=dict(color="#E8DCC0", family="IBM Plex Sans", size=10),
-                        bgcolor="rgba(14,16,21,0.85)"
-                    ),
-                    margin=dict(l=40, r=40, t=20, b=40)
-                )
-                
-                st.plotly_chart(fig_pa, use_container_width=True)
+            empty_note("This report has no backtest. Retrain the model to add one.")
+
+        c_left, c_right = st.columns(2, gap="large")
+        for col, key, title, color in [(c_left, "up", "What the up detector leans on", UP),
+                                       (c_right, "down", "What the down detector leans on", DOWN)]:
+            feat_imp = m.get(f"{key}_feature_importance", {})
+            with col:
+                st.markdown(f"#### {title}")
+                if feat_imp and any(v for v in feat_imp.values()):
+                    top = sorted(feat_imp.items(), key=lambda x: x[1], reverse=True)[:10][::-1]
+                    fig_fi = go.Figure(go.Bar(x=[v for _, v in top], y=[k for k, _ in top], orientation="h",
+                                              marker_color=color, hovertemplate="%{y}: %{x:,.1f}<extra></extra>"))
+                    fig_fi.update_xaxes(title_text="Gain")
+                    show_fig(style_fig(fig_fi, height=320, legend=False))
+                else:
+                    empty_note("No feature importance recorded for this model.")
+
+        test_dist = m.get("test_class_distribution", {})
+        if test_dist:
+            names = {"-1": "DOWN", "0": "FLAT", "1": "UP"}
+            parts = [(names.get(k, k), v) for k, v in sorted(test_dist.items(), key=lambda kv: int(kv[0]))]
+            bar = "".join(f'<span style="width:{v:.2%}; background:{DIR_COLOR.get(n, FLAT)}"></span>' for n, v in parts)
+            legend = "".join(f'<span style="color:{DIR_COLOR.get(n, FLAT)}">{DIR_WORD.get(n, n)} <b>{v:.1%}</b></span>' for n, v in parts)
+            st.markdown(
+                f'<h4>What actually happened in the test window</h4><div class="split" style="height:16px">{bar}</div>'
+                f'<div class="split-legend">{legend}</div>',
+                unsafe_allow_html=True,
+            )
 
 with tab4:
-    st.markdown("#### Case File Ledger")
-    if not preds.empty:
-        # Format prediction direction
-        def format_dir(x):
-            return "UP" if x == 1 else "DOWN" if x == -1 else "FLAT"
-            
-        display_preds = preds.copy()
-        if "predicted" not in display_preds.columns or display_preds["predicted"].isna().all():
-            display_preds["predicted"] = display_preds["predicted_direction"].map(format_dir)
-        else:
-            display_preds["predicted"] = display_preds["predicted"].map(
-                lambda x: "UP" if x == "UP" else "DOWN" if x == "DOWN" else "FLAT" if x == "FLAT" else format_dir(x)
-            )
-        display_preds["actual"] = display_preds["actual_direction"].map(lambda x: format_dir(x) if pd.notna(x) else "⏳ PENDING")
-        
-        if "status" in display_preds.columns:
-            display_preds["result"] = np.where(
-                display_preds["status"] != "RESOLVED", "⏳ PENDING",
-                np.where(display_preds["predicted_direction"] == display_preds["actual_direction"], "✅ CORRECT", "❌ WRONG")
-            )
-        else:
-            display_preds["result"] = np.where(
-                display_preds["actual_direction"].isna(), "⏳ PENDING",
-                np.where(display_preds["predicted_direction"] == display_preds["actual_direction"], "✅ CORRECT", "❌ WRONG")
-            )
-            
-        # Custom HTML Case File Ledger Table (constructed as clean string list to avoid markdown code-block issues)
-        html_lines = [
-            '<div style="overflow-x: auto; margin-top: 15px;">',
-            '<table style="width: 100%; border-collapse: collapse; font-family: \'IBM Plex Mono\', monospace; background-color: var(--panel-surface); color: var(--aged-paper); font-size: 13px;">',
-            '<thead>',
-            '<tr style="border-bottom: 2px solid var(--brass-accent); text-align: left;">',
-            '<th style="font-family: \'Special Elite\', monospace; padding: 12px; color: var(--brass-accent);">TIMESTAMP</th>',
-            '<th style="font-family: \'Special Elite\', monospace; padding: 12px; color: var(--brass-accent);">LEAD FORECAST</th>',
-            '<th style="font-family: \'Special Elite\', monospace; padding: 12px; color: var(--brass-accent);">CERTAINTY</th>'
-        ]
-        if "meta_confidence" in display_preds.columns:
-            html_lines.append('<th style="font-family: \'Special Elite\', monospace; padding: 12px; color: var(--brass-accent);">META TRUST</th>')
-        html_lines.extend([
-            '<th style="font-family: \'Special Elite\', monospace; padding: 12px; color: var(--brass-accent);">OUTCOME</th>',
-            '<th style="font-family: \'Special Elite\', monospace; padding: 12px; color: var(--brass-accent);">ACTUAL CLOSE</th>',
-            '<th style="font-family: \'Special Elite\', monospace; padding: 12px; color: var(--brass-accent);">STATUS STAMP</th>',
-            '</tr>',
-            '</thead>',
-            '<tbody>'
-        ])
-        
-        for idx, row in display_preds.reset_index(drop=True).head(50).iterrows():
-            bg_style = "background-color: #151a21;" if idx % 2 == 1 else "background-color: var(--panel-surface);"
-            
-            res_val = row["result"]
-            if res_val == "✅ CORRECT":
-                stamp_html = '<span class="stamp-confirmed">CONFIRMED</span>'
-            elif res_val == "❌ WRONG":
-                stamp_html = '<span class="stamp-wrong">WRONG</span>'
-            else:
-                stamp_html = '<span class="stamp-pending">PENDING</span>'
-                
-            pred_str = row["predicted"]
-            if pred_str == "UP":
-                pred_color = "color: var(--muted-teal); font-weight: bold;"
-            elif pred_str == "DOWN":
-                pred_color = "color: var(--evidence-red); font-weight: bold;"
-            else:
-                pred_color = "color: #718096;"
-                
-            actual_str = row["actual"]
-            if actual_str == "UP":
-                actual_color = "color: var(--muted-teal);"
-            elif actual_str == "DOWN":
-                actual_color = "color: var(--evidence-red);"
-            else:
-                actual_color = "color: #718096;"
-                
-            close_val = f"${row['actual_close']:,.2f}" if pd.notna(row["actual_close"]) else "—"
-            meta_conf_td = ""
-            if "meta_confidence" in display_preds.columns:
-                m_conf = f"{row['meta_confidence']:.1%}" if pd.notna(row.get("meta_confidence")) else "—"
-                meta_conf_td = f'<td style="padding: 10px 12px;">{m_conf}</td>'
-                
-            html_lines.append(
-                f'<tr style="{bg_style} border-bottom: 1px solid rgba(255,255,255,0.02);">'
-                f'<td style="padding: 10px 12px;">{row["timestamp"]}</td>'
-                f'<td style="padding: 10px 12px; {pred_color}">{pred_str}</td>'
-                f'<td style="padding: 10px 12px;">{row["confidence"]:.1%}</td>'
-                f'{meta_conf_td}'
-                f'<td style="padding: 10px 12px; {actual_color}">{actual_str}</td>'
-                f'<td style="padding: 10px 12px;">{close_val}</td>'
-                f'<td style="padding: 10px 12px;">{stamp_html}</td>'
-                f'</tr>'
-            )
-            
-        html_lines.extend(['</tbody>', '</table>', '</div>'])
-        html = "".join(html_lines)
-        st.markdown(html, unsafe_allow_html=True)
+    if preds.empty:
+        empty_note("No calls logged yet.")
     else:
-        st.markdown('<div style="font-family: \'Special Elite\', monospace; padding: 20px; text-align: center; border: 1px dashed var(--brass-accent); color: var(--brass-accent);">INSUFFICIENT EVIDENCE — awaiting more resolved cases</div>', unsafe_allow_html=True)
+        rows_html = []
+        has_meta = "meta_confidence" in preds.columns
+        for _, row in preds.head(50).iterrows():
+            called = row.get("predicted") if row.get("predicted") in DIR_WORD else dir_label(row["predicted_direction"])
+            if row.get("status", "RESOLVED") != "RESOLVED" or pd.isna(row["actual_direction"]):
+                actual_html = '<span style="color:var(--flat)">—</span>'
+                result_html = '<span class="result wait">Waiting</span>'
+            else:
+                actual = dir_label(row["actual_direction"])
+                actual_html = f'<span class="dirword" style="color:{DIR_COLOR[actual]}">{DIR_WORD[actual]}</span>'
+                result_html = ('<span class="result hit">Right</span>' if row["predicted_direction"] == row["actual_direction"]
+                               else '<span class="result miss">Wrong</span>')
+            close_val = f"${row['actual_close']:,.2f}" if pd.notna(row.get("actual_close")) else "—"
+            base_val = f"${row['spot_price_at_prediction']:,.2f}" if pd.notna(row.get("spot_price_at_prediction")) else "—"
+            meta_td = ""
+            if has_meta:
+                mc = row.get("meta_confidence")
+                meta_td = f'<td class="num">{mc:.0%}</td>' if pd.notna(mc) else '<td class="num">—</td>'
+            rows_html.append(
+                f'<tr><td>{html_lib.escape(str(row["timestamp"]))}</td>'
+                f'<td><span class="dirword" style="color:{DIR_COLOR[called]}">{DIR_WORD[called]}</span></td>'
+                f'<td class="num">{row["confidence"]:.1%}</td>{meta_td}'
+                f'<td class="num">{base_val}</td><td class="num">{close_val}</td>'
+                f'<td>{actual_html}</td><td>{result_html}</td></tr>'
+            )
+        meta_th = '<th class="num">Trust</th>' if has_meta else ""
+        st.markdown(
+            '<p class="note" style="margin-top:0.8rem">The 50 most recent calls, newest first. Times are UTC.</p>'
+            '<div class="ledger-wrap"><table class="ledger"><thead><tr>'
+            f'<th>Made at</th><th>Call</th><th class="num">Probability</th>{meta_th}'
+            '<th class="num">Price then</th><th class="num">Price after 5 min</th><th>What happened</th><th>Result</th>'
+            f'</tr></thead><tbody>{"".join(rows_html)}</tbody></table></div>',
+            unsafe_allow_html=True,
+        )
