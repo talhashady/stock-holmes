@@ -40,9 +40,9 @@ Stock Holmes is a predictive system designed to capture short-horizon inefficien
 ---
 
 ## ✨ Features
-*   🕵️‍♂️ **"The Case File Terminal" UI Theme**: A unique detective investigation board aesthetic. Price predictions become "leads," resolved cases are "closed cases," and signal confidence is gauged via an SVG certainty needle dial.
+*   🪙 **"Assay Slip" UI Theme**: A light, cool-grey dashboard where the live spot price is stamped on a gold ingot, the next five-minute call sits beside it with its Down/Flat/Up probability split, and a strip of bars shows whether recent calls were right.
 *   🔮 **Real-Time Classification**: Forecasts Gold price direction 5 minutes into the future along with exact signal confidence weights (giving a **70% correct prediction rate** during testing).
-*   📈 **Interactive Plotly Visualizations**: View resolved predictions in the [live app](https://stockholmes.streamlit.app/), overlaid on the actual price action line chart with colored thread strings (solid brass for correct, dashed red for incorrect) connecting predictions to outcomes.
+*   📈 **Interactive Plotly Visualizations**: Candlestick price chart, backtest and feature-importance charts, plus resolved predictions in the [live app](https://stockholmes.streamlit.app/), overlaid on the actual price action line chart with colored thread strings (solid gold for right calls, dotted red for wrong ones) connecting predictions to outcomes.
 *   **GitHub Actions & External Cron**: Ingestion and inference pipeline execution is triggered every 5 minutes during market hours by an external cron manager (cron-job.org) invoking the GitHub `repository_dispatch` API. This completely bypasses native GitHub Actions schedule queue delays to guarantee precise execution timing. An hourly native cron schedule is maintained as a fallback.
 *   💾 **Resilient Logging**: Zero-infrastructure persistent prediction logging to a git-committed append-only JSONL file (`data/predictions_log.jsonl`).
 *   🛡️ **API Failover Mitigations**: Transparent failover to Twelve Data if Alpha Vantage rate limits are exceeded, ensuring uptime.
