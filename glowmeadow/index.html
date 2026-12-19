@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glowmeadow</title>
+<meta name="claude:search" content="Glowmeadow is a calm night-time logic puzzle game. Players place fireflies on a grid of colored meadow patches so each row, column and patch holds one firefly, no two touch, and every moonflower has a firefly beside it. It has a daily puzzle with a shareable result, 200 levels in five chapters, hints and a firefly jar. It resembles Star Battle, LinkedIn Queens and Sudoku-style logic puzzles.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--sky1:#0a1230;--sky2:#1b2b5c;--ink:#eef1ff;--muted:#aab4d9;--glow:#ffd75e;--glow2:#ffb347;--card:#141f45;--card2:#1c2a58;--line:#2c3c74;--bad:#ff7a7a;--flower:#f4f0ff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+html{background:#0a1230}
+body{margin:0;background:linear-gradient(180deg,var(--sky1),var(--sky2) 70%,#24386b);background-attachment:fixed;color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:Quicksand,Nunito,sans-serif;line-height:1.05;margin:0}
+button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:14px;min-height:44px;padding:10px 18px;background:var(--card2)}
+button:focus-visible,canvas:focus-visible,select:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
+button.main{background:var(--glow);color:#2a1e00;font-weight:800}
+button.ghost{background:transparent;color:var(--muted)}
+button:disabled{opacity:.45;cursor:default}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:8px 12px}
+.screen{display:none;min-height:100%;flex-direction:column}
+.screen.on{display:flex}
+.wrap{width:100%;max-width:760px;margin:0 auto;padding:0 max(16px,4vw)}
+#sky{position:fixed;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
+.star{position:absolute;width:2px;height:2px;border-radius:50%;background:#fff;opacity:.6}
+.fly{position:absolute;width:6px;height:6px;border-radius:50%;background:var(--glow);box-shadow:0 0 10px 4px rgba(255,215,94,.5);animation:drift 9s ease-in-out infinite}
+@keyframes drift{0%,100%{transform:translate(0,0);opacity:.2}50%{transform:translate(30px,-40px);opacity:1}}
+@media(prefers-reduced-motion:reduce){.fly{animation:none;opacity:.6}}
+
+/* home */
+.hero{display:flex;align-items:center;gap:14px;padding:28px 0 8px}
+.hero h1{font-size:clamp(34px,7vw,50px);color:var(--ink)}
+.hero p{margin:4px 0 0;color:var(--muted)}
+.moon{flex:none;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 38% 38%,#fffbe8,#f3e7b8 55%,#d9c98d);box-shadow:0 0 40px 10px rgba(255,245,200,.18)}
+.daily{margin:18px 0;padding:18px;border-radius:22px;background:linear-gradient(160deg,#1d2d63,#132050);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:center}
+.daily canvas{width:100%;aspect-ratio:1;border-radius:14px;display:block}
+.daily h2{font-size:clamp(24px,4.5vw,34px)}
+.daily .meta{color:var(--muted);margin:6px 0 14px}
+.daily .row{display:flex;gap:10px;flex-wrap:wrap}
+.streak{display:inline-flex;align-items:center;gap:6px;color:var(--glow);font-weight:700;margin-bottom:12px}
+.cards{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+.card{background:var(--card);border-radius:20px;padding:16px}
+.card h3{font-size:20px;margin-bottom:4px}
+.card .sub{color:var(--muted);font-size:15px;margin:0 0 12px}
+.bar{height:8px;border-radius:8px;background:#0c1638;overflow:hidden;margin:6px 0 14px}
+.bar i{display:block;height:100%;background:var(--glow);border-radius:8px}
+.jarbox{display:flex;gap:14px;align-items:center}
+.jarbox svg{flex:none;width:64px;height:84px}
+.links{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 28px}
+@media(max-width:560px){.daily{grid-template-columns:minmax(0,1fr)}.daily canvas{max-width:260px;margin:0 auto}.cards{grid-template-columns:minmax(0,1fr)}}
+
+/* game */
+#game{height:100%}
+.top{display:flex;align-items:center;gap:8px;padding:10px 0}
+.top h2{flex:1;font-size:clamp(18px,3.6vw,22px);text-align:center}
+.top .time{min-width:64px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.boardwrap{flex:1;display:flex;align-items:center;justify-content:center;min-height:280px;padding:4px 0}
+#board{display:block;touch-action:none;border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.tip{min-height:52px;margin:8px 0 4px;padding:10px 14px;border-radius:14px;background:rgba(255,215,94,.1);color:var(--ink);font-size:15px;display:flex;align-items:center}
+.tip:empty{background:transparent}
+.tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:8px 0 18px}
+.tools button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:14px;color:var(--muted);background:var(--card)}
+.tools svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn{width:44px;padding:0;display:grid;place-items:center;background:var(--card)}
+.iconbtn svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+body.clip .top,body.clip .tools,body.clip .tip{visibility:hidden}
+#clipexit{display:none;position:fixed;right:12px;top:12px;opacity:.35}
+body.clip #clipexit{display:block}
+
+/* levels */
+.chapter{margin:18px 0}
+.chapter h3{font-size:20px}
+.chapter p{color:var(--muted);margin:2px 0 10px;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:8px}
+.grid button{padding:0;font-weight:700;background:var(--card)}
+.grid button.done{background:#2b3a1d;color:#e8f5c8}
+.grid button.next{background:var(--glow);color:#2a1e00}
+
+/* dialogs */
+#dlg{position:fixed;inset:0;background:rgba(4,8,24,.72);display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
+#dlg.on{display:flex}
+.panel{background:var(--card);border-radius:22px;padding:22px;max-width:460px;width:100%;max-height:90vh;overflow:auto}
+.panel h2{font-size:26px;margin-bottom:10px}
+.panel ol,.panel ul{padding-left:22px;margin:8px 0 16px}
+.panel li{margin:6px 0}
+.panel .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.big{font-size:44px;font-family:Quicksand,sans-serif;font-weight:700;color:var(--glow);line-height:1}
+.setting{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.toggle{min-width:84px}
+.toggle[aria-pressed=true]{background:var(--glow);color:#2a1e00;font-weight:700}
+textarea{width:100%;font:15px/1.4 Nunito,sans-serif;color:var(--ink);background:#0c1638;border:1px solid var(--line);border-radius:12px;padding:10px;min-height:110px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--glow);color:#2a1e00;font-weight:700;padding:10px 18px;border-radius:14px;display:none;z-index:9;max-width:90vw;text-align:center}
+.note{color:var(--muted);font-size:13px}
+.arch{display:grid;gap:8px}
+.arch button{display:flex;justify-content:space-between;background:var(--card2);text-align:left}
+</style>
+</head>
+<body>
+<div id="sky"></div>
+
+<section id="home" class="screen">
+  <div class="wrap">
+    <div class="hero"><div class="moon" aria-hidden="true"></div><div><h1>Glowmeadow</h1><p>Release the fireflies. Make every moonflower bloom.</p></div></div>
+    <div class="daily">
+      <canvas id="dailyPreview" aria-label="Preview of tonight's meadow"></canvas>
+      <div>
+        <h2 id="dTitle">Tonight's Meadow</h2>
+        <div class="meta" id="dMeta"></div>
+        <div class="streak" id="dStreak"></div>
+        <div class="row" id="dButtons"></div>
+      </div>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <h3 id="pTitle">Chapter 1</h3>
+        <p class="sub" id="pSub"></p>
+        <div class="bar"><i id="pBar"></i></div>
+        <div class="row" style="display:flex;gap:10px;flex-wrap:wrap"><button class="main" id="pPlay">Continue</button><button id="pLevels">All levels</button></div>
+      </div>
+      <div class="card jarbox">
+        <svg viewBox="0 0 64 84" aria-hidden="true"><rect x="22" y="2" width="20" height="8" rx="3" fill="#8a6b3f"/><path d="M14 14h36c4 0 6 3 6 7v52c0 5-4 9-9 9H17c-5 0-9-4-9-9V21c0-4 2-7 6-7z" fill="rgba(200,220,255,.12)" stroke="#9fb3e8" stroke-width="2"/><clipPath id="jc"><path d="M14 14h36c4 0 6 3 6 7v52c0 5-4 9-9 9H17c-5 0-9-4-9-9V21c0-4 2-7 6-7z"/></clipPath><rect id="jarFill" x="0" y="84" width="64" height="0" fill="rgba(255,215,94,.55)" clip-path="url(#jc)"/><circle cx="24" cy="66" r="2.5" fill="#fff6c4"/><circle cx="38" cy="58" r="2.5" fill="#fff6c4"/><circle cx="31" cy="72" r="2.5" fill="#fff6c4"/></svg>
+        <div><h3>Firefly jar</h3><p class="sub" id="jarText"></p></div>
+      </div>
+    </div>
+    <div class="links">
+      <button id="hRules">How to play</button>
+      <button id="hArchive">Past meadows</button>
+      <button id="hSettings">Settings</button>
+    </div>
+  </div>
+</section>
+
+<section id="game" class="screen">
+  <div class="wrap" style="display:flex;flex-direction:column;flex:1">
+    <div class="top">
+      <button class="iconbtn" id="gBack" aria-label="Back to home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 id="gTitle">Level 1</h2>
+      <span class="time" id="gTime">0:00</span>
+      <button class="iconbtn" id="gRules" aria-label="How to play"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 0c0 1.7-2.5 2-2.5 4"/><path d="M12 17h.01"/></svg></button>
+    </div>
+    <div class="boardwrap" id="boardwrap"><canvas id="board" tabindex="0" role="img" aria-label="Puzzle board"></canvas></div>
+    <div class="tip" id="tip" aria-live="polite"></div>
+    <div class="tools">
+      <button id="tUndo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>Undo</button>
+      <button id="tHint"><svg viewBox="0 0 24 24"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 00-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0012 3z"/></svg><span id="hintLabel">Hint</span></button>
+      <button id="tReset"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8"/><path d="M3 3v5h5"/></svg>Restart</button>
+      <button id="tSettings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Settings</button>
+    </div>
+  </div>
+</section>
+
+<section id="levels" class="screen">
+  <div class="wrap">
+    <div class="top"><button class="iconbtn" id="lBack" aria-label="Back to home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>All levels</h2><span style="width:44px"></span></div>
+    <div id="chapters"></div>
+  </div>
+</section>
+
+<div id="dlg" role="dialog" aria-modal="true"><div class="panel" id="panel"></div></div>
+<button id="clipexit" class="ghost">Exit clip mode</button>
+<div id="toast" role="status"></div>
+
+<script src="engine.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
