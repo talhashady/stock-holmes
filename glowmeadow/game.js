@@ -25,32 +25,45 @@
   // Put image files in assets/ with these names, then list their keys in ART_ON.
   // Anything not listed keeps the drawing made in code, so a missing file never breaks the game.
   const ART_FILES = {
-    firefly: 'assets/firefly.png',        // square, transparent, firefly seen from above
     bud: 'assets/moonflower-bud.png',     // square, transparent, closed bud with stem
     bloom: 'assets/moonflower-open.png',  // square, transparent, open flower, same stem
     grass: 'assets/grass.png',            // square, transparent, small tuft of grass
-    logo: 'assets/firefly.png',           // home screen mark, replaces the moon
     background: 'assets/background.jpg'   // home and game background
   };
-  const ART_ON = ['firefly', 'bud', 'bloom', 'grass', 'logo', 'background']; // art made with Recraft
+  const ART_ON = ['bud', 'bloom', 'grass', 'background']; // art made with Recraft
   const ART = {};
   for (const k of ART_ON) {
     const im = new Image();
     im.onload = () => {
       ART[k] = im;
       if (k === 'background') { $('bgart').style.backgroundImage = 'url(' + ART_FILES[k] + ')'; $('bgart').classList.add('on'); }
-      else if (k === 'logo') { const m = document.querySelector('.moon'); m.classList.add('art'); m.innerHTML = '<img src="' + ART_FILES[k] + '" alt="" style="width:100%;height:100%;object-fit:contain">'; }
       else { draw(); if (screen === 'home') renderHome(); }
     };
     im.src = ART_FILES[k];
   }
+  // ---------- firefly collection ----------
+  // Each style unlocks when the jar holds enough fireflies. 'classic' is drawn in code.
+  const FLIES = [
+    { id: 'cream', name: 'Honey', at: 0, file: 'assets/firefly-cream.png', size: 0.84 },
+    { id: 'classic', name: 'Lantern', at: 0, file: null, size: 1 },
+    { id: 'face', name: 'Sunny', at: 30, file: 'assets/firefly-face.png', size: 0.8 },
+    { id: 'fuzzy', name: 'Fluff', at: 80, file: 'assets/firefly-fuzzy.png', size: 0.64 },
+    { id: 'navy', name: 'Midnight', at: 150, file: 'assets/firefly-navy.png', size: 0.66 }
+  ];
+  for (const f of FLIES) if (f.file) {
+    const im = new Image();
+    im.onload = () => { ART['fly_' + f.id] = im; if (typeof draw === 'function') { draw(); if (screen === 'home') renderHome(); } };
+    im.src = f.file;
+  }
+  const curFly = () => FLIES.find(f => f.id === S.settings.fly && S.jar >= f.at) || FLIES[0];
+  const flyImg = () => ART['fly_' + curFly().id] || null;
   function sprite(c, im, x, y, w) {
     const h = w * im.naturalHeight / im.naturalWidth;
     c.drawImage(im, x - w / 2, y - h / 2, w, h);
   }
 
   // ---------- storage ----------
-  const blank = () => ({ v: 1, levels: {}, daily: { solved: {}, streak: 0, last: null, freeze: null }, jar: 0, hintsDay: {}, settings: { sound: false, glow: true, skin: 0 }, cur: {}, events: [] });
+  const blank = () => ({ v: 1, levels: {}, daily: { solved: {}, streak: 0, last: null, freeze: null }, jar: 0, hintsDay: {}, settings: { sound: false, glow: true, skin: 0, fly: 'cream' }, cur: {}, events: [] });
   let S = blank();
   function load() {
     try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* storage unavailable */ }
@@ -178,11 +191,84 @@
   addEventListener('resize', ambSize); ambSize();
   if (!reduceMotion) meadow.raf = requestAnimationFrame(ambLoop);
 
+  // ---------- the corner jar ----------
+  // A firefly lives in the jar and knocks on the glass now and then (home screen only).
+  // Tapping the jar lets it out and opens the firefly picker.
+  function flyThumb(f, px) {
+    if (f.file) return '<img src="' + f.file + '" alt="" width="' + px + '" height="' + px + '">';
+    return '<canvas data-classic width="' + px * 2 + '" height="' + px * 2 + '" style="width:' + px + 'px;height:' + px + 'px"></canvas>';
+  }
+  function paintClassic(root) {
+    for (const cvs of root.querySelectorAll('canvas[data-classic]')) {
+      const c = cvs.getContext('2d'), w = cvs.width; c.clearRect(0, 0, w, w);
+      drawFirefly(c, w / 2, w / 2, w * 1.5, 0.75, false, 1, true);
+    }
+  }
+  function updateJar() {
+    const f = curFly(), j = $('jar');
+    j.querySelector('.jfly').innerHTML = flyThumb(f, 30); paintClassic(j);
+    j.querySelector('.jcount').textContent = S.jar;
+    j.classList.toggle('new', !!S.newFly);
+    j.setAttribute('aria-label', 'Firefly jar, ' + S.jar + ' fireflies. Change your firefly');
+    const m = document.querySelector('.moon');
+    if (f.file) { m.classList.add('art'); m.innerHTML = '<img src="' + f.file + '" alt="" style="width:100%;height:100%;object-fit:contain">'; }
+    else { m.classList.add('art'); m.innerHTML = flyThumb(f, 64); paintClassic(m); }
+  }
+  let knockT = 0;
+  function knockLater() {
+    clearTimeout(knockT);
+    knockT = setTimeout(() => {
+      const j = $('jar');
+      if (screen === 'home' && !document.hidden && !$('dlg').classList.contains('on') && !j.classList.contains('open') && !reduceMotion) {
+        j.style.setProperty('--dir', Math.random() < 0.5 ? -1 : 1);
+        j.classList.remove('knock'); void j.offsetWidth; j.classList.add('knock');
+        if (S.settings.sound) { tone(1568, 0.18, 0.12, 0.04); tone(1760, 0.5, 0.1, 0.03); }
+        setTimeout(() => j.classList.remove('knock'), 1100);
+      }
+      knockLater();
+    }, 3200 + Math.random() * 3800);
+  }
+  function flyDialog() {
+    const tiles = FLIES.map(f => {
+      const locked = S.jar < f.at, on = f.id === curFly().id;
+      return '<button class="flytile' + (on ? ' on' : '') + (locked ? ' locked' : '') + '" data-fly="' + f.id + '"' + (locked ? ' aria-disabled="true"' : '') +
+        ' aria-label="' + f.name + (locked ? ', unlocks at ' + f.at + ' fireflies' : on ? ', chosen' : '') + '">' +
+        '<span class="ft">' + flyThumb(f, 56) + '</span><b>' + (locked ? '?' : f.name) + '</b>' +
+        '<small>' + (locked ? 'at ' + f.at + ' fireflies' : on ? 'chosen' : f.id === S.newFly ? 'new!' : 'tap to pick') + '</small></button>';
+    }).join('');
+    const next = FLIES.find(f => f.at > S.jar);
+    dialog('<h2>Your firefly</h2><p class="jarline"><b>' + S.jar + '</b> fireflies in your jar' + (next ? ' · ' + (next.at - S.jar) + ' more to meet the next one' : ' · you met them all!') + '</p>' +
+      '<div class="flygrid">' + tiles + '</div>' +
+      '<p class="note">Solve meadows to fill the jar. Every solve adds fireflies.</p><div class="row"><button class="main" id="fDone">Done</button></div>', p => {
+      paintClassic(p);
+      p.querySelector('#fDone').onclick = closeDialog;
+      for (const b of p.querySelectorAll('.flytile')) b.onclick = () => {
+        const f = FLIES.find(x => x.id === b.dataset.fly);
+        if (S.jar < f.at) { toast('Collect ' + (f.at - S.jar) + ' more fireflies to meet this one'); return; }
+        S.settings.fly = f.id; save(); updateJar(); draw();
+        for (const t of p.querySelectorAll('.flytile')) { const sel = t === b; t.classList.toggle('on', sel); const sm = t.querySelector('small'); if (!t.classList.contains('locked')) sm.textContent = sel ? 'chosen' : 'tap to pick'; }
+        if (S.settings.sound) chime(4);
+      };
+    });
+  }
+  $('jar').onclick = () => {
+    const j = $('jar');
+    if (j.classList.contains('open')) return;
+    S.newFly = null; save();
+    j.classList.remove('knock'); j.classList.add('open');
+    const r = j.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height * 0.3, 26);
+    if (S.settings.sound) { tone(988, 0, 0.18, 0.05); tone(1319, 0.08, 0.25, 0.05); }
+    setTimeout(flyDialog, reduceMotion ? 0 : 480);
+  };
+  new MutationObserver(() => { if (!$('dlg').classList.contains('on')) { $('jar').classList.remove('open'); updateJar(); } }).observe($('dlg'), { attributes: true, attributeFilter: ['class'] });
+  knockLater();
+
   // ---------- screens and dialogs ----------
   let screen = 'home';
   function show(name) {
     screen = name;
     for (const s of ['home', 'game', 'levels']) $(s).classList.toggle('on', s === name);
+    document.body.dataset.screen = name;
     if (name === 'home') renderHome();
     if (name === 'levels') renderLevels();
     if (name === 'game') requestAnimationFrame(resize);
@@ -270,11 +356,7 @@
     $('pBar').style.width = (solvedIn / (ch.to - ch.from + 1) * 100) + '%';
     $('pPlay').textContent = Object.keys(S.levels).length ? 'Continue' : 'Start';
 
-    const nextSkin = SKINS.find(k => k.at > S.jar);
-    $('jarText').textContent = S.jar + ' fireflies' + (nextSkin ? ' · ' + (nextSkin.at - S.jar) + ' more unlock ' + nextSkin.name : ' · all skins unlocked');
-    const base = nextSkin ? nextSkin.at - 100 : 300, frac = nextSkin ? (S.jar - base) / 100 : 1;
-    const h = 70 * Math.max(0.04, Math.min(1, frac));
-    $('jarFill').setAttribute('y', 82 - h); $('jarFill').setAttribute('height', h);
+    updateJar();
   }
   function drawPreview(cv, p, solved) {
     const w = cv.clientWidth || 240, dpr = devicePixelRatio || 1;
@@ -430,6 +512,9 @@
     const added = first ? p.n : 0; // replays don't refill the jar
     S.jar += added;
     const unlocked = added ? SKINS.find(k => k.at > S.jar - added && k.at <= S.jar) : null;
+    const newFly = added ? FLIES.find(f => f.at > S.jar - added && f.at <= S.jar) : null;
+    if (newFly) { S.newFly = newFly.id; res.newFly = newFly.name; }
+    updateJar();
     res.added = added;
     if (G.kind === 'D') {
       const d = G.id.slice(1);
@@ -457,6 +542,7 @@
       '<p class="big">' + fmt(res.time) + '</p><p>' + res.hints + ' hint' + (res.hints === 1 ? '' : 's') + (res.added ? ' · ' + res.added + ' fireflies added to your jar' : ' · replay, jar unchanged') +
       (isDaily ? ' · ' + currentStreak() + '-day streak' : '') + '</p>' +
       (unlocked ? '<p><b>New skin unlocked:</b> ' + unlocked.name + '. Turn it on in Settings.</p>' : '') +
+      (res.newFly ? '<p><b>A new firefly is knocking!</b> ' + res.newFly + ' is waiting in your jar. Tap the jar to meet it.</p>' : '') +
       '<div class="row">' + btns + '</div>', p => {
       p.querySelector('#rHome').onclick = () => { closeDialog(); show('home'); };
       if (isDaily) p.querySelector('#rShare').onclick = () => share(id.slice(1));
@@ -552,18 +638,19 @@
     }
     c.restore();
   }
-  function drawFirefly(c, x, y, cs, pulse, bad, alpha) {
+  function drawFirefly(c, x, y, cs, pulse, bad, alpha, forceClassic) {
     c.save(); c.globalAlpha = alpha == null ? 1 : alpha; c.translate(x, y);
     const R = cs * 0.5 * pulse;
     const g = c.createRadialGradient(0, 0, 0, 0, 0, R);
     g.addColorStop(0, bad ? 'rgba(255,110,110,.75)' : 'rgba(255,224,120,.8)');
     g.addColorStop(1, bad ? 'rgba(255,110,110,0)' : 'rgba(255,200,80,0)');
     c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, 7); c.fill();
-    if (ART.firefly) {
+    const fim = forceClassic ? null : flyImg();
+    if (fim) {
       const t = reduceMotion ? 0 : performance.now();
       c.translate(0, Math.sin(t / 520 + x * 0.05) * cs * 0.025);
       c.scale(1 + Math.sin(t / 90 + y) * 0.035, 1);
-      sprite(c, ART.firefly, 0, 0, cs * 0.84); c.restore(); return;
+      sprite(c, fim, 0, 0, cs * curFly().size); c.restore(); return;
     }
     c.fillStyle = 'rgba(220,232,255,.75)';
     c.beginPath(); c.ellipse(-cs * 0.09, -cs * 0.06, cs * 0.09, cs * 0.05, -0.5, 0, 7); c.fill();
