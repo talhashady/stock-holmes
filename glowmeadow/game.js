@@ -21,6 +21,34 @@
       names: ['clay', 'sand', 'canyon', 'dune', 'sage brush', 'terracotta', 'ochre', 'basalt', 'copper'] }
   ];
 
+  // ---------- optional art ----------
+  // Put image files in assets/ with these names, then list their keys in ART_ON.
+  // Anything not listed keeps the drawing made in code, so a missing file never breaks the game.
+  const ART_FILES = {
+    firefly: 'assets/firefly.png',        // square, transparent, firefly seen from above
+    bud: 'assets/moonflower-bud.png',     // square, transparent, closed bud with stem
+    bloom: 'assets/moonflower-open.png',  // square, transparent, open flower, same stem
+    grass: 'assets/grass.png',            // square, transparent, small tuft of grass
+    logo: 'assets/logo.png',              // home screen mark, replaces the moon
+    background: 'assets/background.jpg'   // home and game background
+  };
+  const ART_ON = []; // e.g. ['firefly', 'bud', 'bloom', 'grass', 'logo', 'background']
+  const ART = {};
+  for (const k of ART_ON) {
+    const im = new Image();
+    im.onload = () => {
+      ART[k] = im;
+      if (k === 'background') { document.body.style.backgroundImage = 'linear-gradient(rgba(10,18,48,.55),rgba(10,18,48,.75)),url(' + ART_FILES[k] + ')'; document.body.style.backgroundSize = 'cover'; }
+      else if (k === 'logo') { const m = document.querySelector('.moon'); m.style.background = 'none'; m.style.boxShadow = 'none'; m.innerHTML = '<img src="' + ART_FILES[k] + '" alt="" style="width:100%;height:100%;object-fit:contain">'; }
+      else { draw(); if (screen === 'home') renderHome(); }
+    };
+    im.src = ART_FILES[k];
+  }
+  function sprite(c, im, x, y, w) {
+    const h = w * im.naturalHeight / im.naturalWidth;
+    c.drawImage(im, x - w / 2, y - h / 2, w, h);
+  }
+
   // ---------- storage ----------
   const blank = () => ({ v: 1, levels: {}, daily: { solved: {}, streak: 0, last: null, freeze: null }, jar: 0, hintsDay: {}, settings: { sound: false, glow: true, skin: 0 }, cur: {}, events: [] });
   let S = blank();
@@ -309,7 +337,7 @@
     G.cells = new Int8Array(G.p.n * G.p.n); G.undo = []; G.done = false; G.win = 0; G.hint = null; G.elapsed = 0; G.startAt = null; G.hints = 0;
     tip(TIPS[G.id] || ''); persist(); draw();
   };
-  const hintsToday = () => S.hintsDay[today()] || 0;
+  const hintsToday = () => { const t = today(); for (const k in S.hintsDay) if (k !== t) delete S.hintsDay[k]; return S.hintsDay[t] || 0; };
   function updateHintLabel() { $('hintLabel').textContent = 'Hint (' + Math.max(0, 3 - hintsToday()) + ' free)'; }
   $('tHint').onclick = () => {
     if (!G || G.done) return;
@@ -353,10 +381,13 @@
     if (!ok) return;
     stopClock(); G.done = true; G.win = performance.now();
     const time = G.elapsed, res = { time, hints: G.hints };
-    S.jar += p.n;
-    const unlocked = SKINS.find(k => k.at > S.jar - p.n && k.at <= S.jar);
+    const first = G.kind === 'D' ? !S.daily.solved[G.id.slice(1)] : !S.levels[G.id.slice(1)];
+    const added = first ? p.n : 0; // replays don't refill the jar
+    S.jar += added;
+    const unlocked = added ? SKINS.find(k => k.at > S.jar - added && k.at <= S.jar) : null;
+    res.added = added;
     if (G.kind === 'D') {
-      const d = G.id.slice(1), first = !S.daily.solved[d];
+      const d = G.id.slice(1);
       if (first) S.daily.solved[d] = res;
       if (first && d === today()) {
         const t = dayNum(d), last = S.daily.last ? dayNum(S.daily.last) : null;
@@ -378,7 +409,7 @@
       ? '<button class="main" id="rShare">Share result</button><button id="rHome">Home</button>'
       : '<button class="main" id="rNext">Next level</button><button id="rHome">Home</button>';
     dialog('<h2>' + (isDaily ? 'The meadow is glowing' : 'Level ' + id.slice(1) + ' solved') + '</h2>' +
-      '<p class="big">' + fmt(res.time) + '</p><p>' + res.hints + ' hint' + (res.hints === 1 ? '' : 's') + ' · ' + G.p.n + ' fireflies added to your jar' +
+      '<p class="big">' + fmt(res.time) + '</p><p>' + res.hints + ' hint' + (res.hints === 1 ? '' : 's') + (res.added ? ' · ' + res.added + ' fireflies added to your jar' : ' · replay, jar unchanged') +
       (isDaily ? ' · ' + currentStreak() + '-day streak' : '') + '</p>' +
       (unlocked ? '<p><b>New skin unlocked:</b> ' + unlocked.name + '. Turn it on in Settings.</p>' : '') +
       '<div class="row">' + btns + '</div>', p => {
@@ -429,7 +460,8 @@
     }
     c.restore();
   }
-  function drawGrass(c, x, y, cs, col) {
+  function drawGrass(c, x, y, cs, col, hinted) {
+    if (ART.grass && !hinted) { sprite(c, ART.grass, x, y + cs * 0.06, cs * 0.56); return; }
     c.strokeStyle = col; c.lineWidth = Math.max(1.5, cs * 0.05); c.lineCap = 'round';
     const b = y + cs * 0.64;
     c.beginPath();
@@ -439,6 +471,18 @@
     c.stroke();
   }
   function drawFlower(c, x, y, cs, state) {
+    const im = state === 'open' ? ART.bloom : ART.bud;
+    if (im) {
+      c.save(); c.translate(x, y);
+      if (state === 'open') {
+        const g = c.createRadialGradient(0, 0, 0, 0, 0, cs * 0.46);
+        g.addColorStop(0, 'rgba(255,240,200,.45)'); g.addColorStop(1, 'rgba(255,240,200,0)');
+        c.fillStyle = g; c.beginPath(); c.arc(0, 0, cs * 0.46, 0, 7); c.fill();
+      }
+      sprite(c, im, 0, 0, cs * 0.8);
+      if (state === 'wilt') { c.strokeStyle = '#ff7a7a'; c.lineWidth = Math.max(2, cs * 0.05); c.beginPath(); c.arc(0, 0, cs * 0.4, 0, 7); c.stroke(); }
+      c.restore(); return;
+    }
     c.save(); c.translate(x, y);
     c.strokeStyle = '#7fb36a'; c.lineWidth = Math.max(1.5, cs * 0.04); c.lineCap = 'round';
     c.beginPath(); c.moveTo(0, cs * 0.34); c.quadraticCurveTo(cs * 0.04, cs * 0.15, 0, cs * 0.04); c.stroke();
@@ -467,6 +511,7 @@
     g.addColorStop(0, bad ? 'rgba(255,110,110,.75)' : 'rgba(255,224,120,.8)');
     g.addColorStop(1, bad ? 'rgba(255,110,110,0)' : 'rgba(255,200,80,0)');
     c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, 7); c.fill();
+    if (ART.firefly) { sprite(c, ART.firefly, 0, 0, cs * 0.66); c.restore(); return; }
     c.fillStyle = 'rgba(220,232,255,.75)';
     c.beginPath(); c.ellipse(-cs * 0.09, -cs * 0.06, cs * 0.09, cs * 0.05, -0.5, 0, 7); c.fill();
     c.beginPath(); c.ellipse(cs * 0.09, -cs * 0.06, cs * 0.09, cs * 0.05, 0.5, 0, 7); c.fill();
@@ -535,7 +580,7 @@
       c.strokeStyle = '#ffd75e'; c.lineWidth = 3; c.setLineDash([6, 4]);
       for (const i of (G.hint.star || []).concat(G.hint.cells || [])) c.strokeRect((i % n) * cs + 3, ((i / n) | 0) * cs + 3, cs - 6, cs - 6);
       c.setLineDash([]);
-      for (const i of G.hint.empty || []) drawGrass(c, (i % n + 0.5) * cs, (((i / n) | 0) + 0.5) * cs, cs, 'rgba(255,215,94,.55)');
+      for (const i of G.hint.empty || []) drawGrass(c, (i % n + 0.5) * cs, (((i / n) | 0) + 0.5) * cs, cs, 'rgba(255,215,94,.55)', true);
     }
     // keyboard cursor
     if (cursor >= 0 && document.activeElement === cv) {
