@@ -63,7 +63,7 @@
   }
 
   // ---------- storage ----------
-  const blank = () => ({ v: 1, levels: {}, daily: { solved: {}, streak: 0, last: null, freeze: null }, jar: 0, hintsDay: {}, settings: { sound: false, glow: true, skin: 0, fly: 'cream' }, cur: {}, events: [] });
+  const blank = () => ({ v: 1, levels: {}, daily: { solved: {}, streak: 0, last: null, freeze: null }, jar: 0, hintsDay: {}, settings: { sound: true, glow: true, skin: 0, fly: 'cream' }, cur: {}, events: [] });
   let S = blank();
   function load() {
     try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* storage unavailable */ }
@@ -127,15 +127,81 @@
     o.start(a.currentTime + when); o.stop(a.currentTime + when + dur + 0.05);
   }
   const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
-  function chime(k) { if (S.settings.sound) tone(523.25 * Math.pow(2, PENTA[Math.min(k, 9)] / 12), 0, 0.6, 0.12); }
-  function bloomChord() { if (S.settings.sound) [0, 4, 7, 12, 16].forEach((s, i) => tone(392 * Math.pow(2, s / 12), i * 0.09, 1.6, 0.09)); }
+  // ---------- sound effects ----------
+  // Every effect is synthesized here with Web Audio: no audio files, works offline.
+  // A soft echo bus gives the "open meadow at night" feel.
+  const sfx = { bus: null, echo: null, noise: null };
+  function sfxOut() {
+    const a = audio(); if (!a) return null;
+    if (!sfx.bus) {
+      sfx.bus = a.createGain(); sfx.bus.gain.value = 0.9; sfx.bus.connect(a.destination);
+      const d = a.createDelay(1), fb = a.createGain(), lp = a.createBiquadFilter(), wet = a.createGain();
+      d.delayTime.value = 0.23; fb.gain.value = 0.32; lp.type = 'lowpass'; lp.frequency.value = 2600; wet.gain.value = 0.3;
+      d.connect(lp).connect(fb).connect(d); lp.connect(wet).connect(sfx.bus);
+      sfx.echo = a.createGain(); sfx.echo.connect(d);
+      const buf = a.createBuffer(1, a.sampleRate, a.sampleRate), ch = buf.getChannelData(0);
+      for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+      sfx.noise = buf;
+    }
+    return a;
+  }
+  // one note: frequency (or [from, to] glide), start offset, length, volume, wave, echo amount
+  function note(f, when, dur, vol, type, echo) {
+    const a = sfxOut(); if (!a) return;
+    const t = a.currentTime + when, o = a.createOscillator(), g = a.createGain();
+    o.type = type || 'sine';
+    if (Array.isArray(f)) { o.frequency.setValueAtTime(f[0], t); o.frequency.exponentialRampToValueAtTime(f[1], t + dur * 0.9); } else o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.015, dur / 4)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(sfx.bus); if (echo) { const e = a.createGain(); e.gain.value = echo; g.connect(e).connect(sfx.echo); }
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  // filtered noise: rustles, pops and whooshes
+  function hiss(when, dur, vol, filt, f0, f1, q) {
+    const a = sfxOut(); if (!a) return;
+    const t = a.currentTime + when, src = a.createBufferSource(), bp = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = sfx.noise; bp.type = filt || 'bandpass'; bp.Q.value = q || 1.2;
+    bp.frequency.setValueAtTime(f0, t); if (f1) bp.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.02, dur / 3)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp).connect(g).connect(sfx.bus); src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
+  }
+  function bell(f, when, vol, echo) { // sine with a glassy overtone
+    note(f, when, 1.1, vol, 'sine', echo); note(f * 2.76, when, 0.35, vol * 0.35, 'sine', echo); note(f * 5.4, when, 0.12, vol * 0.12, 'sine');
+  }
+  const SFX = {
+    grass() { hiss(0, 0.09, 0.07, 'bandpass', 3200, 1800, 0.8); hiss(0.03, 0.07, 0.04, 'bandpass', 5200, 3000, 1.5); },
+    clear() { note([700, 420], 0, 0.09, 0.05, 'triangle'); },
+    place(k) { const f = 523.25 * Math.pow(2, PENTA[Math.min(k, 9)] / 12); bell(f, 0, 0.11, 0.5); note(f * 2, 0.06, 0.25, 0.025, 'sine', 0.6); },
+    clash() { note([330, 247], 0, 0.16, 0.07, 'triangle'); note([262, 196], 0.13, 0.22, 0.06, 'triangle'); },
+    bloom() { [0, 4, 7].forEach((st, i) => bell(1046.5 * Math.pow(2, st / 12), 0.12 + i * 0.07, 0.05, 0.7)); hiss(0.1, 0.35, 0.025, 'highpass', 7000); },
+    undo() { note([520, 360], 0, 0.14, 0.06, 'sine', 0.2); hiss(0, 0.12, 0.03, 'bandpass', 1400, 700); },
+    reset() { hiss(0, 0.45, 0.06, 'bandpass', 900, 3500, 0.9); note([660, 330], 0.05, 0.35, 0.05, 'sine', 0.3); },
+    hint() { [0, 7, 12, 16, 19].forEach((st, i) => note(1174.7 * Math.pow(2, st / 12), i * 0.06, 0.5, 0.035, 'sine', 0.8)); hiss(0, 0.5, 0.02, 'highpass', 6000); },
+    win() {
+      [0, 4, 7, 12, 16].forEach((st, i) => bell(392 * Math.pow(2, st / 12), i * 0.11, 0.08, 0.6));
+      [24, 28, 31, 36, 31, 36].forEach((st, i) => note(392 * Math.pow(2, st / 12), 0.65 + i * 0.09, 0.4, 0.025, 'sine', 0.9));
+      hiss(0.6, 1.2, 0.025, 'highpass', 8000);
+    },
+    knock() { [0.2, 0.46, 0.73].forEach((t, i) => { const f = 2093 + i * 90; note(f, t, 0.18, 0.05, 'sine', 0.3); note(f * 2.41, t, 0.07, 0.02, 'sine'); }); },
+    open() {
+      note([620, 190], 0, 0.09, 0.12, 'sine'); hiss(0, 0.05, 0.12, 'highpass', 2500);
+      hiss(0.06, 0.4, 0.06, 'bandpass', 500, 4000, 1.5);
+      [12, 16, 19, 24].forEach((st, i) => note(880 * Math.pow(2, st / 12), 0.15 + i * 0.05, 0.35, 0.03, 'sine', 0.8));
+    },
+    pick() { note([520, 1040], 0, 0.12, 0.07, 'sine', 0.3); note(1560, 0.08, 0.2, 0.025, 'sine', 0.5); },
+    locked() { note([180, 120], 0, 0.15, 0.09, 'sine'); hiss(0, 0.06, 0.04, 'lowpass', 400); },
+    tap() { note([1500, 1100], 0, 0.035, 0.03, 'triangle'); }
+  };
+  function play(name, arg) { if (S.settings.sound) try { SFX[name](arg); } catch (e) { /* audio unavailable */ } }
+  function chime(k) { play('place', k); }
+  function bloomChord() { play('win'); }
   function ambient(on) {
     if (!on) { if (amb) { clearInterval(amb); amb = null; } return; }
     if (amb || !audio()) return;
     amb = setInterval(() => {
-      if (!S.settings.sound || document.hidden) return;
-      for (let i = 0; i < 3; i++) tone(4300 + Math.random() * 300, i * 0.07, 0.05, 0.012, 'triangle');
-    }, 1700);
+      if (!S.settings.sound || document.hidden || Math.random() < 0.35) return;
+      const f = 4200 + Math.random() * 500, n = 2 + (Math.random() * 3 | 0);
+      for (let i = 0; i < n; i++) note(f, i * 0.065, 0.045, 0.01, 'triangle', 0.4);
+    }, 1500);
   }
 
   // ---------- background: a living meadow ----------
@@ -222,7 +288,7 @@
       if (screen === 'home' && !document.hidden && !$('dlg').classList.contains('on') && !j.classList.contains('open') && !reduceMotion) {
         j.style.setProperty('--dir', Math.random() < 0.5 ? -1 : 1);
         j.classList.remove('knock'); void j.offsetWidth; j.classList.add('knock');
-        if (S.settings.sound) { tone(1568, 0.18, 0.12, 0.04); tone(1760, 0.5, 0.1, 0.03); }
+        play('knock');
         setTimeout(() => j.classList.remove('knock'), 1100);
       }
       knockLater();
@@ -244,10 +310,10 @@
       p.querySelector('#fDone').onclick = closeDialog;
       for (const b of p.querySelectorAll('.flytile')) b.onclick = () => {
         const f = FLIES.find(x => x.id === b.dataset.fly);
-        if (S.jar < f.at) { toast('Collect ' + (f.at - S.jar) + ' more fireflies to meet this one'); return; }
+        if (S.jar < f.at) { play('locked'); toast('Collect ' + (f.at - S.jar) + ' more fireflies to meet this one'); return; }
         S.settings.fly = f.id; save(); updateJar(); draw();
         for (const t of p.querySelectorAll('.flytile')) { const sel = t === b; t.classList.toggle('on', sel); const sm = t.querySelector('small'); if (!t.classList.contains('locked')) sm.textContent = sel ? 'chosen' : 'tap to pick'; }
-        if (S.settings.sound) chime(4);
+        play('pick');
       };
     });
   }
@@ -257,11 +323,15 @@
     S.newFly = null; save();
     j.classList.remove('knock'); j.classList.add('open');
     const r = j.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height * 0.3, 26);
-    if (S.settings.sound) { tone(988, 0, 0.18, 0.05); tone(1319, 0.08, 0.25, 0.05); }
+    play('open');
     setTimeout(flyDialog, reduceMotion ? 0 : 480);
   };
   new MutationObserver(() => { if (!$('dlg').classList.contains('on')) { $('jar').classList.remove('open'); updateJar(); } }).observe($('dlg'), { attributes: true, attributeFilter: ['class'] });
   knockLater();
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (b && !b.closest('.tools') && !b.matches('#jar,.flytile')) play('tap');
+  });
 
   // ---------- screens and dialogs ----------
   let screen = 'home';
@@ -441,14 +511,20 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) { stopClock(); persist(); } });
 
   function setCells(changes) { // changes: [[i, newValue]]
+    const openCount = a => Object.values(a.flowers).filter(x => x === 'open').length, openBefore = openCount(analyse());
     const rec = [];
     for (const [i, v] of changes) if (G.cells[i] !== v) { rec.push([i, G.cells[i], v]); G.cells[i] = v; }
     if (!rec.length) return;
     G.undo.push(rec);
     G.hint = null;
     startClock();
-    const placed = rec.filter(r => r[2] === 2).length;
-    if (placed) chime(G.cells.filter(v => v === 2).length - 1);
+    const placed = rec.filter(r => r[2] === 2).length, after = analyse();
+    if (placed) {
+      if (S.settings.glow && rec.some(r => r[2] === 2 && after.bad.has(r[0]))) play('clash');
+      else chime(G.cells.filter(v => v === 2).length - 1);
+    } else if (rec.some(r => r[2] === 1)) play('grass');
+    else play('clear');
+    if (openCount(after) > openBefore && !G.done) play('bloom');
     checkWin();
     persist(); draw();
   }
@@ -456,12 +532,12 @@
     if (!G || G.done) return;
     const rec = G.undo.pop(); if (!rec) return;
     for (const [i, old] of rec) G.cells[i] = old;
-    G.hint = null; persist(); draw();
+    play('undo'); G.hint = null; persist(); draw();
   };
   $('tReset').onclick = () => {
     if (!G) return;
     G.cells = new Int8Array(G.p.n * G.p.n); G.undo = []; G.done = false; G.win = 0; G.hint = null; G.elapsed = 0; G.startAt = null; G.hints = 0;
-    tip(TIPS[G.id] || ''); persist(); draw();
+    play('reset'); tip(TIPS[G.id] || ''); persist(); draw();
   };
   const hintsToday = () => { const t = today(); for (const k in S.hintsDay) if (k !== t) delete S.hintsDay[k]; return S.hintsDay[t] || 0; };
   function updateHintLabel() { $('hintLabel').textContent = 'Hint (' + Math.max(0, 3 - hintsToday()) + ' free)'; }
@@ -471,7 +547,7 @@
     const give = () => {
       const h = GM.hint(G.p, G.cells, skin().names);
       if (!h) return;
-      S.hintsDay[today()] = used + 1; G.hints++; G.hint = h;
+      S.hintsDay[today()] = used + 1; G.hints++; G.hint = h; play('hint');
       tip(h.text); track('hint', { id: G.id, kind: h.kind }); updateHintLabel(); persist(); draw();
     };
     if (used < 3) give();
