@@ -39,14 +39,31 @@ def foreground(px, scale=0.6):
 def save(im, *parts):
     p = os.path.join(RES, *parts); os.makedirs(os.path.dirname(p), exist_ok=True); im.save(p, optimize=True)
 
+# The cover: a real-looking night meadow with one firefly and its light trail (Recraft).
+night = Image.open(os.path.join(ART, 'night-cover.jpg')).convert('RGB')
+FX, FY = 0.49, 0.50   # where the firefly is, as a fraction of the image
+
+def crop_square(side_frac):
+    W, H = night.size; side = int(W * side_frac)
+    cx, cy = int(W * FX), int(H * FY)
+    x0 = max(0, min(W - side, cx - side // 2)); y0 = max(0, min(H - side, cy - side // 2))
+    return night.crop((x0, y0, x0 + side, y0 + side))
+
+def cover(w, h):
+    """fill w x h with the night image, keeping the firefly in view"""
+    W, H = night.size; k = max(w / W, h / H)
+    im = night.resize((int(W * k + 1), int(H * k + 1)), Image.LANCZOS)
+    x0 = int(min(max(im.width * FX - w / 2, 0), im.width - w)); y0 = int(min(max(im.height * FY - h / 2, 0), im.height - h))
+    return im.crop((x0, y0, x0 + w, y0 + h))
+
+icon_art = crop_square(0.62)
 dens = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
 for d, k in dens.items():
-    a = int(108 * k)  # adaptive layers
-    save(sky(a, a).convert('RGB'), 'mipmap-' + d, 'ic_launcher_background.png')
-    save(foreground(a, 0.52), 'mipmap-' + d, 'ic_launcher_foreground.png')
-    L = int(48 * k)  # legacy icons for old launchers
-    big = L * 4
-    base = sky(big, big); base.alpha_composite(foreground(big, 0.74))
+    a = int(108 * k)  # adaptive layers: the photo is the background, the foreground is empty
+    save(icon_art.resize((a, a), Image.LANCZOS), 'mipmap-' + d, 'ic_launcher_background.png')
+    save(Image.new('RGBA', (a, a), (0, 0, 0, 0)), 'mipmap-' + d, 'ic_launcher_foreground.png')
+    L = int(48 * k); big = L * 4
+    base = crop_square(0.5).resize((big, big), Image.LANCZOS).convert('RGBA')
     mask = Image.new('L', (big, big), 0); ImageDraw.Draw(mask).rounded_rectangle([0, 0, big - 1, big - 1], radius=big * 0.22, fill=255)
     sq = Image.new('RGBA', (big, big), (0, 0, 0, 0)); sq.paste(base, (0, 0), mask)
     save(sq.resize((L, L), Image.LANCZOS), 'mipmap-' + d, 'ic_launcher.png')
@@ -54,21 +71,17 @@ for d, k in dens.items():
     rd = Image.new('RGBA', (big, big), (0, 0, 0, 0)); rd.paste(base, (0, 0), mask)
     save(rd.resize((L, L), Image.LANCZOS), 'mipmap-' + d, 'ic_launcher_round.png')
 
-# adaptive icon uses the starry background image instead of a flat colour
 xml = os.path.join(RES, 'mipmap-anydpi-v26')
 for name in ('ic_launcher.xml', 'ic_launcher_round.xml'):
     with open(os.path.join(xml, name), 'w') as f:
         f.write('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
-                '    <background android:drawable="@mipmap/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
-                '    <monochrome android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n')
+                '    <background android:drawable="@mipmap/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n')
 
-# splash screens: same night sky with the firefly in the middle, at the template's sizes
+# splash screens: the night photo, firefly in view
 for folder in os.listdir(RES):
-    p = os.path.join(RES, folder, 'splash.png')
-    if folder.startswith('drawable') and os.path.exists(p):
-        w, h = Image.open(p).size
-        im = sky(w, h, 7); s = int(min(w, h) * 0.34)
-        im.alpha_composite(glow((w, h), w / 2, h / 2, s * 0.9, 170))
-        f = fly.resize((s, s), Image.LANCZOS); im.alpha_composite(f, ((w - s) // 2, (h - s) // 2))
-        im.convert('RGB').save(p, optimize=True)
+    p = os.path.join(RES, folder, 'splash.png'); q = os.path.join(RES, folder, 'splash.webp')
+    if folder.startswith('drawable') and (os.path.exists(p) or os.path.exists(q)):
+        w, h = Image.open(p if os.path.exists(p) else q).size
+        cover(w, h).save(q, quality=80, method=6)   # a photo: WebP is a fraction of a PNG's size
+        if os.path.exists(p): os.remove(p)
 print('icons and splash screens written')
