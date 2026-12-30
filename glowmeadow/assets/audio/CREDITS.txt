@@ -1,0 +1,11 @@
+Glowmeadow audio
+
+Music (music-intro, music-play, and the tunes in sfx-win, sfx-release, sfx-place):
+  Original compositions for Glowmeadow, played with recorded instruments from the
+  VSCO-2 Community Edition sample library by Versilian Studios (CC0 1.0).
+  Made by audio-src/render.py.
+
+Sound effects (CC0 1.0, public domain; credit not required, given with thanks):
+  Kenney (kenney.nl): glass taps, interface clicks, errors and selects.
+  OpenGameArt authors: crickets, pop, leaves, whoosh, chime and magic sparkles.
+  Collected, trimmed and levelled in the "game-sound-effects" npm package by Chris Wu.

@@ -138,6 +138,7 @@
   let ac = null, amb = null;
   function audio() {
     if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } }
+    if (ac && !ac.onstatechange) ac.onstatechange = () => bgm();
     if (ac && ac.state === 'suspended' && !pgMuted && !pgPaused) ac.resume().catch(() => {});
     return ac;
   }
@@ -153,7 +154,8 @@
   }
   const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
   // ---------- sound effects ----------
-  // Every effect is synthesized here with Web Audio: no audio files, works offline.
+  // The game plays recorded sounds and music (see "recorded sounds and music" below). The effects
+  // synthesized here are only a backup, for when the files can't load (a page opened from disk).
   // A soft echo bus gives the "open meadow at night" feel.
   const sfx = { bus: null, echo: null, noise: null };
   function sfxOut() {
@@ -192,6 +194,74 @@
   function bell(f, when, vol, echo) { // sine with a glassy overtone
     note(f, when, 1.1, vol, 'sine', echo); note(f * 2.76, when, 0.35, vol * 0.35, 'sine', echo); note(f * 5.4, when, 0.12, vol * 0.12, 'sine');
   }
+  // ---------- recorded sounds and music ----------
+  // Effects: CC0 recordings by Kenney, OpenGameArt and Freesound authors. Music: original pieces
+  // played on recorded orchestra instruments (VSCO-2, CC0). audio-src/render.py makes the files.
+  const REC = { buf: {}, started: false, bgm: null, amb: null, intro: null };
+  const REC_FILES = ['music-intro', 'music-play', 'night-crickets', 'sfx-win', 'sfx-release', 'sfx-place', 'sfx-tink-1', 'sfx-tink-2', 'sfx-tink-3', 'sfx-tink-4',
+    'sfx-wiggle', 'sfx-grass', 'sfx-clear', 'sfx-clash', 'sfx-bloom', 'sfx-undo', 'sfx-reset', 'sfx-hint', 'sfx-pick', 'sfx-locked', 'sfx-tap', 'sfx-open'];
+  function loadRecordings() {
+    if (REC.started || !window.fetch || location.protocol === 'file:') return; // from disk, browsers refuse to load files: keep the backup
+    const a = audio(); if (!a) return;
+    REC.started = true;
+    for (const n of REC_FILES) {
+      fetch('assets/audio/' + n + '.mp3')
+        .then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+        .then(b => new Promise((ok, no) => a.decodeAudioData(b, ok, no)))
+        .then(buf => { REC.buf[n] = buf; if (n === 'music-play' || n === 'night-crickets') bgm(); })
+        .catch(() => { /* keep the synthesized backup for this one */ });
+    }
+  }
+  // play a recording; returns null when it isn't loaded, so the caller can fall back
+  function rec(name, o) {
+    const b = REC.buf[name]; if (!b) return null;
+    const a = sfxOut(); if (!a) return null;
+    o = o || {};
+    const src = a.createBufferSource(), g = a.createGain(), t = a.currentTime + (o.when || 0);
+    src.buffer = b; src.playbackRate.value = o.rate || 1;
+    g.gain.setValueAtTime(o.vol == null ? 1 : o.vol, a.currentTime);
+    src.connect(g).connect(sfx.bus);
+    if (o.echo) { const e = a.createGain(); e.gain.value = o.echo; g.connect(e).connect(sfx.echo); }
+    if (o.loop) { src.loop = true; src.start(t); } else src.start(t, o.offset || 0, o.dur);
+    return { src, g };
+  }
+  function fadeTo(r, vol, secs) { const t = ac.currentTime; r.g.gain.cancelScheduledValues(t); r.g.gain.setValueAtTime(r.g.gain.value, t); r.g.gain.linearRampToValueAtTime(vol, t + secs); }
+  function fadeStop(r, secs) { fadeTo(r, 0, secs); try { r.src.stop(ac.currentTime + secs + 0.05); } catch (e) { /* already stopped */ } }
+  const MUSIC_VOL = 0.3;
+  // background music and crickets: on whenever sound is on and the game is in view (not during the intro)
+  function bgm() {
+    const on = !!(S.settings.sound && !pgMuted && !pgPaused && !document.hidden && ac && ac.state === 'running');
+    const music = on && S.settings.music !== false && !intro.on;
+    if (REC.bgm && !music) { fadeStop(REC.bgm, 0.8); REC.bgm = null; }
+    if (music && !REC.bgm) { const r = rec('music-play', { loop: true, vol: 0 }); if (r) { fadeTo(r, MUSIC_VOL, 2.5); REC.bgm = r; } }
+    if (REC.amb && !on) { fadeStop(REC.amb, 0.5); REC.amb = null; }
+    if (on && !REC.amb) { const r = rec('night-crickets', { loop: true, vol: 0 }); if (r) { fadeTo(r, 0.16, 2); REC.amb = r; } }
+  }
+  function duck(secs) { // music steps aside for the win tune
+    if (!REC.bgm) return;
+    const g = REC.bgm.g.gain, t = ac.currentTime;
+    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0.06, t + 0.2);
+    g.setValueAtTime(0.06, t + secs); g.linearRampToValueAtTime(MUSIC_VOL, t + secs + 2);
+  }
+  const RECPLAY = {
+    grass: () => rec('sfx-grass', { vol: 0.45, rate: 0.92 + Math.random() * 0.16 }),
+    clear: () => rec('sfx-clear', { vol: 0.5 }),
+    place: k => rec('sfx-place', { offset: Math.min(k, 9) * 1.5, dur: 1.45, vol: 0.8 }),
+    clash: () => rec('sfx-clash', { vol: 0.4 }),
+    bloom: () => rec('sfx-bloom', { vol: 0.5, echo: 0.3 }),
+    undo: () => rec('sfx-undo', { vol: 0.6 }),
+    reset: () => rec('sfx-reset', { vol: 0.4 }),
+    hint: () => rec('sfx-hint', { vol: 0.5, echo: 0.3 }),
+    win: () => { const r = rec('sfx-win', { vol: 0.85 }); if (r) duck(3); return r; },
+    knock: () => [0.2, 0.46, 0.73].map((w, i) => rec('sfx-tink-' + (i + 1), { when: w, vol: 0.5, echo: 0.3 }))[0],
+    open: () => { const r = rec('sfx-open', { vol: 0.7 }); if (r) rec('sfx-bloom', { when: 0.08, vol: 0.3 }); return r; },
+    pick: () => rec('sfx-pick', { vol: 0.6 }),
+    locked: () => rec('sfx-locked', { vol: 0.5 }),
+    tink: () => rec('sfx-tink-' + (1 + (Math.random() * 4 | 0)), { vol: 0.55, rate: 0.9 + Math.random() * 0.25, echo: 0.25 }),
+    wiggle: k => rec('sfx-wiggle', { vol: 0.7, rate: 1 + k * 0.12 }),
+    release: () => rec('sfx-release', { vol: 0.85 }),
+    tap: () => rec('sfx-tap', { vol: 0.4 })
+  };
   const SFX = {
     grass() { hiss(0, 0.09, 0.07, 'bandpass', 3200, 1800, 0.8); hiss(0.03, 0.07, 0.04, 'bandpass', 5200, 3000, 1.5); },
     clear() { note([700, 420], 0, 0.09, 0.05, 'triangle'); },
@@ -239,14 +309,16 @@
     for (const b of document.querySelectorAll('.sndbtn')) { b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Sound on. Tap to mute' : 'Sound off. Tap to turn on'); b.classList.toggle('off', !on); }
   }
   function setSound(on) {
-    S.settings.sound = on; save(); ambient(on); syncSnd(); if (!on) suspenseStop(0.2);
+    S.settings.sound = on; save(); ambient(on); syncSnd(); if (!on) suspenseStop(0.2); bgm();
     if (on) { unlockAudio(); play('pick'); }
   }
   // ---------- opening music: a low drone, a heartbeat and a music box that speed up with each tap ----------
   const music = { nodes: null, timer: 0, step: 0, level: 0 };
   const DRONE = [55, 55.35, 82.41];
   function suspenseStart() {
-    if (music.nodes || !S.settings.sound || pgMuted || pgPaused) return;
+    if (music.nodes || REC.intro || !S.settings.sound || pgMuted || pgPaused) return;
+    const r = rec('music-intro', { loop: true, vol: 0 });
+    if (r) { fadeTo(r, 0.6, 0.8); REC.intro = r; return; }
     const a = sfxOut(); if (!a) return;
     const g = a.createGain(), lp = a.createBiquadFilter(), t = a.currentTime;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.085, t + 1.2); g.connect(sfx.bus);
@@ -266,12 +338,14 @@
   }
   function suspenseLevel(k) {
     music.level = k;
+    if (REC.intro) { REC.intro.src.playbackRate.linearRampToValueAtTime(Math.pow(2, k * 2 / 12), ac.currentTime + 0.4); return; } // faster and higher
     if (!music.nodes || !ac) return;
     const t = ac.currentTime;
     music.nodes.lp.frequency.linearRampToValueAtTime(380 + k * 520, t + 0.4);
     music.nodes.oscs.forEach((o, i) => o.frequency.linearRampToValueAtTime(DRONE[i] * Math.pow(2, k * 2 / 12), t + 0.4));
   }
   function suspenseStop(fade) {
+    if (REC.intro) { fadeStop(REC.intro, fade || 0.5); REC.intro = null; }
     clearTimeout(music.timer);
     if (!music.nodes || !ac) { music.nodes = null; return; }
     const { g, oscs } = music.nodes, t = ac.currentTime, f = fade || 0.5;
@@ -279,7 +353,7 @@
     oscs.forEach(o => o.stop(t + f + 0.05));
     music.nodes = null; music.level = 0;
   }
-  function play(name, arg) { if (S.settings.sound && !pgMuted && !pgPaused) try { SFX[name](arg); } catch (e) { /* audio unavailable */ } }
+  function play(name, arg) { if (S.settings.sound && !pgMuted && !pgPaused) try { if (!(RECPLAY[name] && RECPLAY[name](arg))) SFX[name](arg); } catch (e) { /* audio unavailable */ } }
   function chime(k) { play('place', k); }
   function bloomChord() { play('win'); }
   function ambient(on) {
@@ -287,7 +361,7 @@
     if (amb) return;
     amb = setInterval(() => {
       if (!ac || ac.state !== 'running') return; // wait for the first tap to start audio
-      if (!S.settings.sound || pgMuted || pgPaused || document.hidden || Math.random() < 0.35) return;
+      if (REC.amb || !S.settings.sound || pgMuted || pgPaused || document.hidden || Math.random() < 0.35) return;
       const f = 4200 + Math.random() * 500, n = 2 + (Math.random() * 3 | 0);
       for (let i = 0; i < n; i++) note(f, i * 0.065, 0.045, 0.01, 'triangle', 0.4);
     }, 1500);
@@ -473,6 +547,7 @@
     const sk = SKINS.map((k, i) => '<option value="' + i + '"' + (S.jar < k.at ? ' disabled' : '') + (i === S.settings.skin ? ' selected' : '') + '>' + k.name + (S.jar < k.at ? ' (at ' + k.at + ' fireflies)' : '') + '</option>').join('');
     dialog('<h2>Settings</h2>' +
       '<div class="setting"><span>Sound</span><button class="toggle" id="sSound" aria-pressed="' + S.settings.sound + '">' + (S.settings.sound ? 'On' : 'Off') + '</button></div>' +
+      '<div class="setting"><span>Music</span><button class="toggle" id="sMusic" aria-pressed="' + (S.settings.music !== false) + '">' + (S.settings.music !== false ? 'On' : 'Off') + '</button></div>' +
       '<div class="setting"><span>Show broken rules in red</span><button class="toggle" id="sGlow" aria-pressed="' + S.settings.glow + '">' + (S.settings.glow ? 'On' : 'Off') + '</button></div>' +
       '<div class="setting"><label for="sSkin">Meadow skin</label><select id="sSkin">' + sk + '</select></div>' +
       '<div class="setting"><span>Clip mode (hides buttons for screen recording)</span><button class="toggle" id="sClip">Start</button></div>' +
@@ -480,11 +555,12 @@
       '<div class="setting"><span>Reset all progress</span><button class="toggle" id="sReset">Reset</button></div>' +
       '<div class="row"><button class="main" id="dOk">Done</button></div>', p => {
       const tg = (id, key) => p.querySelector(id).onclick = e => {
-        S.settings[key] = !S.settings[key]; e.target.setAttribute('aria-pressed', S.settings[key]); e.target.textContent = S.settings[key] ? 'On' : 'Off';
-        if (key === 'sound') { ambient(S.settings.sound); syncSnd(); if (S.settings.sound) chime(2); }
+        S.settings[key] = S.settings[key] === false ? true : !S.settings[key]; e.target.setAttribute('aria-pressed', S.settings[key]); e.target.textContent = S.settings[key] ? 'On' : 'Off';
+        if (key === 'sound') { ambient(S.settings.sound); syncSnd(); if (S.settings.sound) chime(2); else suspenseStop(0.2); }
+        bgm();
         save(); draw();
       };
-      tg('#sSound', 'sound'); tg('#sGlow', 'glow');
+      tg('#sSound', 'sound'); tg('#sMusic', 'music'); tg('#sGlow', 'glow');
       p.querySelector('#sSkin').onchange = e => { S.settings.skin = +e.target.value; save(); draw(); renderHome(); };
       p.querySelector('#sClip').onclick = () => { closeDialog(); setClip(true); };
       p.querySelector('#sLog').onclick = async () => { toast(await copy(JSON.stringify(S.events)) ? 'Play log copied' : 'Copy was blocked'); };
@@ -719,13 +795,13 @@
   function startClock() { if (G && !G.startAt && !G.done) G.startAt = Date.now(); }
   function stopClock() { if (G && G.startAt) { G.elapsed += Date.now() - G.startAt; G.startAt = null; } }
   setInterval(() => { if (screen === 'game' && G) $('gTime').textContent = fmt(elapsed()); }, 500);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { stopClock(); persist(); flushSave(); suspenseStop(0.1); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { stopClock(); persist(); flushSave(); suspenseStop(0.1); } bgm(); });
   if (PG) {
     // The platform mutes or pauses the game for tab switches and ads; it stays silent until released.
     const quiet = () => { if (!ac) return; if (pgMuted || pgPaused) ac.suspend().catch(() => {}); else if (S.settings.sound) ac.resume().catch(() => {}); };
     pgMuted = PG.platform.isAudioEnabled === false;
-    PG.platform.on(PG.EVENT_NAME.AUDIO_STATE_CHANGED, on => { pgMuted = !on; if (!on) suspenseStop(0.1); quiet(); });
-    PG.platform.on(PG.EVENT_NAME.PAUSE_STATE_CHANGED, p => { pgPaused = !!p; if (p) { stopClock(); persist(); flushSave(); suspenseStop(0.1); } quiet(); });
+    PG.platform.on(PG.EVENT_NAME.AUDIO_STATE_CHANGED, on => { pgMuted = !on; if (!on) suspenseStop(0.1); quiet(); bgm(); });
+    PG.platform.on(PG.EVENT_NAME.PAUSE_STATE_CHANGED, p => { pgPaused = !!p; if (p) { stopClock(); persist(); flushSave(); suspenseStop(0.1); } quiet(); bgm(); });
   }
 
   function setCells(changes) { // changes: [[i, newValue]]
@@ -1120,8 +1196,8 @@
       else if (screen !== 'home') show('home');
       else CapApp.exitApp();
     });
-    CapApp.addListener('pause', () => { stopClock(); persist(); ambient(false); });
-    CapApp.addListener('resume', () => { ambient(S.settings.sound); });
+    CapApp.addListener('pause', () => { stopClock(); persist(); ambient(false); suspenseStop(0.1); bgm(); });
+    CapApp.addListener('resume', () => { ambient(S.settings.sound); bgm(); });
   }
 
   // ---------- opening: a firefly knocking inside a jar ----------
@@ -1172,7 +1248,7 @@
   function endIntro(fast) {
     if (!intro.on) return;
     intro.on = false; cancelAnimationFrame(intro.raf);
-    const done = () => { $('intro').classList.remove('on', 'out'); const a = intro.after; intro.after = null; if (a) a(); };
+    const done = () => { $('intro').classList.remove('on', 'out'); bgm(); const a = intro.after; intro.after = null; if (a) a(); };
     if (fast) { suspenseStop(0.2); done(); return; }
     $('intro').classList.add('out'); setTimeout(done, 600);
   }
@@ -1205,7 +1281,7 @@
   function snapshot() { return { screen, id: G ? G.id : null }; }
   function start(data) {
     load();
-    ambient(S.settings.sound); syncSnd();
+    ambient(S.settings.sound); syncSnd(); loadRecordings();
     track('session_start', { day: today() });
     if (data && data.screen === 'game' && data.id) open(data.id);
     else if (data && data.screen === 'levels') show('levels');
