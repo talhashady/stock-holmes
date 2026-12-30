@@ -63,10 +63,12 @@
   }
 
   // ---------- storage ----------
-  const blank = () => ({ v: 1, levels: {}, daily: { solved: {}, streak: 0, last: null, freeze: null }, jar: 0, hintsDay: {}, settings: { sound: true, glow: true, skin: 0, fly: 'cream' }, cur: {}, events: [] });
+  const blank = () => ({ v: 1, levels: {}, daily: { solved: {}, streak: 0, last: null, freeze: null }, jar: 0, hintsDay: {}, settings: { sound: true, glow: true, skin: 0, fly: 'cream', sfxV: 1 }, cur: {}, events: [] });
   let S = blank();
   function load() {
     try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* storage unavailable */ }
+    // Sound used to be off by default. Turn it on once for saves that never chose it.
+    if (S.settings.sfxV !== 1) { S.settings.sound = true; S.settings.sfxV = 1; }
   }
   let saveT = 0;
   function save() {
@@ -191,6 +193,24 @@
     locked() { note([180, 120], 0, 0.15, 0.09, 'sine'); hiss(0, 0.06, 0.04, 'lowpass', 400); },
     tap() { note([1500, 1100], 0, 0.035, 0.03, 'triangle'); }
   };
+  // Phones only allow sound after a touch: wake the audio on the first one.
+  // iPhones also mute web audio with the silent switch unless the page asks for playback.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
+  function unlockAudio() {
+    if (!S.settings.sound) return;
+    const a = audio(); if (!a) return;
+    const b = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = b; src.connect(a.destination); src.start(0);
+  }
+  addEventListener('pointerdown', unlockAudio, { passive: true });
+  addEventListener('keydown', unlockAudio);
+  function syncSnd() {
+    const on = !!S.settings.sound;
+    for (const b of document.querySelectorAll('.sndbtn')) { b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Sound on. Tap to mute' : 'Sound off. Tap to turn on'); b.classList.toggle('off', !on); }
+  }
+  function setSound(on) {
+    S.settings.sound = on; save(); ambient(on); syncSnd();
+    if (on) { unlockAudio(); play('pick'); }
+  }
   function play(name, arg) { if (S.settings.sound) try { SFX[name](arg); } catch (e) { /* audio unavailable */ } }
   function chime(k) { play('place', k); }
   function bloomChord() { play('win'); }
@@ -328,9 +348,10 @@
   };
   new MutationObserver(() => { if (!$('dlg').classList.contains('on')) { $('jar').classList.remove('open'); updateJar(); } }).observe($('dlg'), { attributes: true, attributeFilter: ['class'] });
   knockLater();
+  for (const b of document.querySelectorAll('.sndbtn')) b.onclick = () => setSound(!S.settings.sound);
   document.addEventListener('click', e => {
     const b = e.target.closest('button');
-    if (b && !b.closest('.tools') && !b.matches('#jar,.flytile')) play('tap');
+    if (b && !b.closest('.tools') && !b.matches('#jar,.flytile,.sndbtn')) play('tap');
   });
 
   // ---------- screens and dialogs ----------
@@ -385,7 +406,7 @@
       '<div class="row"><button class="main" id="dOk">Done</button></div>', p => {
       const tg = (id, key) => p.querySelector(id).onclick = e => {
         S.settings[key] = !S.settings[key]; e.target.setAttribute('aria-pressed', S.settings[key]); e.target.textContent = S.settings[key] ? 'On' : 'Off';
-        if (key === 'sound') { ambient(S.settings.sound); if (S.settings.sound) chime(2); }
+        if (key === 'sound') { ambient(S.settings.sound); syncSnd(); if (S.settings.sound) chime(2); }
         save(); draw();
       };
       tg('#sSound', 'sound'); tg('#sGlow', 'glow');
@@ -867,7 +888,7 @@
   function snapshot() { return { screen, id: G ? G.id : null }; }
   function start(data) {
     load();
-    ambient(S.settings.sound);
+    ambient(S.settings.sound); syncSnd();
     track('session_start', { day: today() });
     if (data && data.screen === 'game' && data.id) open(data.id);
     else if (data && data.screen === 'levels') show('levels');

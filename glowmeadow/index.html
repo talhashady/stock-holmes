@@ -109,6 +109,11 @@ body.clip #jar{display:none}
 .hero{padding-right:70px}
 #game .top,#levels .top{padding-right:70px}
 @media(prefers-reduced-motion:reduce){#jar,#jar .jfly,#jar .jnew{animation:none!important}}
+.sndbtn svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sndbtn .x,.sndbtn.off .w,.sndbtn.off .on,.sndbtn .offt{display:none}
+.sndbtn.off .x,.sndbtn.off .offt{display:inline}
+.sndbtn.off svg{stroke:var(--muted)}
+.sndtext{display:inline-flex;align-items:center;gap:8px}
 /* firefly picker */
 .jarline{color:var(--muted);margin:0 0 12px}.jarline b{color:var(--glow);font-size:20px}
 .flygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px}
@@ -180,6 +185,7 @@ textarea{width:100%;font:15px/1.4 Nunito,sans-serif;color:var(--ink);background:
       <button id="hRules">How to play</button>
       <button id="hArchive">Past meadows</button>
       <button id="hSettings">Settings</button>
+      <button class="sndbtn sndtext" id="hSound" aria-pressed="true" aria-label="Sound on. Tap to mute"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="w" d="M15.5 8.5a5 5 0 010 7"/><path class="w" d="M18.5 5.5a9 9 0 010 13"/><path class="x" d="M16 9l6 6M22 9l-6 6"/></svg><span class="on">Sound on</span><span class="offt">Sound off</span></button>
     </div>
   </div>
 </section>
@@ -190,6 +196,7 @@ textarea{width:100%;font:15px/1.4 Nunito,sans-serif;color:var(--ink);background:
       <button class="iconbtn" id="gBack" aria-label="Back to home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
       <h2 id="gTitle">Level 1</h2>
       <span class="time" id="gTime">0:00</span>
+      <button class="iconbtn sndbtn" id="gSound" aria-pressed="true" aria-label="Sound on. Tap to mute"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="w" d="M15.5 8.5a5 5 0 010 7"/><path class="w" d="M18.5 5.5a9 9 0 010 13"/><path class="x" d="M16 9l6 6M22 9l-6 6"/></svg></button>
       <button class="iconbtn" id="gRules" aria-label="How to play"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 0c0 1.7-2.5 2-2.5 4"/><path d="M12 17h.01"/></svg></button>
     </div>
     <div class="boardwrap" id="boardwrap"><canvas id="board" tabindex="0" role="img" aria-label="Puzzle board"></canvas></div>
