@@ -87,6 +87,8 @@
     // Sound used to be off by default. Turn it on once for saves that never chose it.
     if (S.settings.sfxV !== 1) { S.settings.sound = true; S.settings.sfxV = 1; }
     if (S.tutDone === undefined) S.tutDone = Object.keys(S.levels).length > 0 || Object.keys(S.daily.solved).length > 0;
+    // The guided tutorial with Sunny is new: show it once to everyone, old saves included.
+    if (S.tutV !== 2) { S.tutV = 2; S.tutDone = false; delete S.cur.L1; }
   }
   let saveT = 0;
   function writeSave() {
@@ -552,6 +554,7 @@
       '<div class="setting"><label for="sSkin">Meadow skin</label><select id="sSkin">' + sk + '</select></div>' +
       '<div class="setting"><span>Clip mode (hides buttons for screen recording)</span><button class="toggle" id="sClip">Start</button></div>' +
       '<div class="setting"><span>Play log (for testing)</span><button class="toggle" id="sLog">Copy</button></div>' +
+      '<div class="setting"><span><b>Start over</b> from level 1, with the intro and tutorial (your fireflies and settings stay)</span><button class="toggle" id="sStart">Start over</button></div>' +
       '<div class="setting"><span>Reset all progress</span><button class="toggle" id="sReset">Reset</button></div>' +
       '<div class="row"><button class="main" id="dOk">Done</button></div>', p => {
       const tg = (id, key) => p.querySelector(id).onclick = e => {
@@ -564,8 +567,13 @@
       p.querySelector('#sSkin').onchange = e => { S.settings.skin = +e.target.value; save(); draw(); renderHome(); };
       p.querySelector('#sClip').onclick = () => { closeDialog(); setClip(true); };
       p.querySelector('#sLog').onclick = async () => { toast(await copy(JSON.stringify(S.events)) ? 'Play log copied' : 'Copy was blocked'); };
+      p.querySelector('#sStart').onclick = e => {
+        if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again'; return; }
+        // back to level 1: levels and the puzzle in progress are cleared, the jar and settings are kept
+        S.levels = {}; S.cur = {}; S.tutDone = false; save(); closeDialog(); show('home'); showIntro(firstSteps);
+      };
       p.querySelector('#sReset').onclick = e => {
-        if (e.target.dataset.sure) { const st = S.settings; S = blank(); S.settings = st; save(); closeDialog(); show('home'); toast('Progress reset'); }
+        if (e.target.dataset.sure) { const st = S.settings; S = blank(); S.settings = st; save(); closeDialog(); show('home'); showIntro(firstSteps); }
         else { e.target.dataset.sure = 1; e.target.textContent = 'Tap again'; }
       };
       p.querySelector('#dOk').onclick = closeDialog;
@@ -595,13 +603,15 @@
     $('pSub').textContent = Object.keys(S.levels).length + ' of 200';
     $('pBar').style.width = (solvedIn / (ch.to - ch.from + 1) * 100) + '%';
     // stepping stones: two solved levels behind, the current one, two ahead
-    const from = Math.max(1, Math.min(L - 2, 196));
+    const from = L <= 5 ? 1 : Math.min(L - 2, 196); // early on, level 1 stays in view so it is easy to go back
     let path = '';
     for (let k = from; k < from + 5; k++) {
       if (k > from) path += '<i class="' + (S.levels[k] ? 'done' : '') + '"></i>';
-      path += '<span class="node' + (S.levels[k] ? ' done' : '') + (k === L ? ' cur' : '') + '">' + k + '</span>';
+      const open = S.levels[k] || k === L;
+      path += '<button class="node' + (S.levels[k] ? ' done' : '') + (k === L ? ' cur' : '') + '"' + (open ? ' data-l="' + k + '" aria-label="Play level ' + k + '"' : ' disabled aria-label="Level ' + k + ', locked"') + '>' + k + '</button>';
     }
     $('pPath').innerHTML = path;
+    for (const b of $('pPath').querySelectorAll('[data-l]')) b.onclick = () => { play('tap'); openLevel(+b.dataset.l); };
     updateJar();
   }
   $('dTile').onclick = () => {
@@ -1275,7 +1285,7 @@
     setTimeout(() => endIntro(false), 1300);
   };
   $('iskip').onclick = () => endIntro(true);
-  const firstSteps = () => { if (!S.tutDone && !Object.keys(S.levels).length) openLevel(1); };
+  const firstSteps = () => { if (!S.tutDone) { delete S.cur.L1; openLevel(1); } };
 
   // ---------- boot ----------
   function snapshot() { return { screen, id: G ? G.id : null }; }
