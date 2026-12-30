@@ -1,0 +1,12 @@
+{
+  "name": "glowmeadow-playgama",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Playgama build of the Glowmeadow web game (Playgama Bridge SDK)",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@playgama/bridge": "^2.5.3"
+  }
+}

@@ -62,23 +62,41 @@
     c.drawImage(im, x - w / 2, y - h / 2, w, h);
   }
 
+  // ---------- Playgama Bridge ----------
+  // Only the Playgama build loads the Bridge (see glowmeadow-playgama/). It initializes the SDK,
+  // reads the save through bridge.storage and sets window.__pgReady before this script runs.
+  // Everywhere else (web page, Android app) PG is null and the game uses localStorage.
+  const PG = window.__pgReady && window.bridge ? window.bridge : null;
+  let pgMuted = false, pgPaused = false;           // platform audio off / platform paused (tab hidden, ad open)
+  const LANG = PG ? (PG.platform.language || 'en') : 'en'; // English is the only language for now
+  function pgMsg(m, data) { if (PG) try { PG.platform.sendMessage(m, data); } catch (e) { /* ignore */ } }
+  function adBreak() { if (PG) try { if (PG.advertisement.isInterstitialSupported) PG.advertisement.showInterstitial('level_completed'); } catch (e) { /* ignore */ } }
+
   // ---------- storage ----------
   const blank = () => ({ v: 1, levels: {}, daily: { solved: {}, streak: 0, last: null, freeze: null }, jar: 0, hintsDay: {}, settings: { sound: true, glow: true, skin: 0, fly: 'cream', sfxV: 1 }, cur: {}, events: [], tutDone: false });
   let S = blank();
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* storage unavailable */ }
+    let raw = null;
+    if (PG) raw = window.__pgSave == null ? null : window.__pgSave;
+    else try { raw = localStorage.getItem(KEY); } catch (e) { /* storage unavailable */ }
+    try { if (raw) S = Object.assign(blank(), typeof raw === 'string' ? JSON.parse(raw) : raw); } catch (e) { /* bad save */ }
     // Sound used to be off by default. Turn it on once for saves that never chose it.
     if (S.settings.sfxV !== 1) { S.settings.sound = true; S.settings.sfxV = 1; }
     if (S.tutDone === undefined) S.tutDone = Object.keys(S.levels).length > 0 || Object.keys(S.daily.solved).length > 0;
   }
   let saveT = 0;
-  function save() {
-    clearTimeout(saveT);
-    saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }, 150);
+  function writeSave() {
+    saveT = 0;
+    if (PG) { PG.storage.set([KEY], [JSON.stringify(S)]).catch(() => {}); return; }
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
   }
+  // Saves are batched: on Playgama a burst of moves becomes one storage write.
+  function save() { clearTimeout(saveT); saveT = setTimeout(writeSave, PG ? 1500 : 150); }
+  function flushSave() { if (saveT) { clearTimeout(saveT); writeSave(); } }
   function track(name, props) {
     S.events.push(Object.assign({ e: name, t: Date.now() }, props || {}));
-    if (S.events.length > 500) S.events.splice(0, S.events.length - 500);
+    const cap = PG ? 100 : 500;
+    if (S.events.length > cap) S.events.splice(0, S.events.length - cap);
     save();
   }
 
@@ -116,7 +134,7 @@
   let ac = null, amb = null;
   function audio() {
     if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } }
-    if (ac && ac.state === 'suspended') ac.resume().catch(() => {});
+    if (ac && ac.state === 'suspended' && !pgMuted && !pgPaused) ac.resume().catch(() => {});
     return ac;
   }
   function tone(freq, when, dur, vol, type) {
@@ -198,7 +216,7 @@
   // iPhones also mute web audio with the silent switch unless the page asks for playback.
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
   function unlockAudio() {
-    if (!S.settings.sound) return;
+    if (!S.settings.sound || pgMuted || pgPaused) return;
     const a = audio(); if (!a) return;
     const b = a.createBuffer(1, 1, 22050), src = a.createBufferSource(); src.buffer = b; src.connect(a.destination); src.start(0);
   }
@@ -212,14 +230,15 @@
     S.settings.sound = on; save(); ambient(on); syncSnd();
     if (on) { unlockAudio(); play('pick'); }
   }
-  function play(name, arg) { if (S.settings.sound) try { SFX[name](arg); } catch (e) { /* audio unavailable */ } }
+  function play(name, arg) { if (S.settings.sound && !pgMuted && !pgPaused) try { SFX[name](arg); } catch (e) { /* audio unavailable */ } }
   function chime(k) { play('place', k); }
   function bloomChord() { play('win'); }
   function ambient(on) {
     if (!on) { if (amb) { clearInterval(amb); amb = null; } return; }
-    if (amb || !audio()) return;
+    if (amb) return;
     amb = setInterval(() => {
-      if (!S.settings.sound || document.hidden || Math.random() < 0.35) return;
+      if (!ac || ac.state !== 'running') return; // wait for the first tap to start audio
+      if (!S.settings.sound || pgMuted || pgPaused || document.hidden || Math.random() < 0.35) return;
       const f = 4200 + Math.random() * 500, n = 2 + (Math.random() * 3 | 0);
       for (let i = 0; i < n; i++) note(f, i * 0.065, 0.045, 0.01, 'triangle', 0.4);
     }, 1500);
@@ -375,8 +394,10 @@
   }
   function closeDialog() { $('dlg').classList.remove('on'); }
   $('dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeDialog(); });
+  addEventListener('contextmenu', e => { if (!e.target.closest('textarea,input')) e.preventDefault(); });
   addEventListener('keydown', e => {
-    if (e.key === 'Escape') { if ($('dlg').classList.contains('on')) closeDialog(); else if (document.body.classList.contains('clip')) setClip(false); }
+    // Playgama reserves Esc for leaving full screen, so it does nothing there.
+    if (e.key === 'Escape' && !PG) { if ($('dlg').classList.contains('on')) closeDialog(); else if (document.body.classList.contains('clip')) setClip(false); }
   });
   let toastT = 0;
   function toast(msg) {
@@ -527,6 +548,7 @@
     tip(solved ? 'Already solved in ' + fmt(solved.time) + '. Tap Restart to play again.' : TIPS[id] || '');
     cursor = -1;
     track('level_start', { id });
+    pgMsg('level_started', { world: id[0] === 'D' ? 'daily' : 'levels', level: id.slice(1) });
     show('game');
     updateHintLabel();
     if (id === 'L1' && !S.tutDone) { G.done = false; G.elapsed = 0; tutStart(); }
@@ -622,7 +644,14 @@
   function startClock() { if (G && !G.startAt && !G.done) G.startAt = Date.now(); }
   function stopClock() { if (G && G.startAt) { G.elapsed += Date.now() - G.startAt; G.startAt = null; } }
   setInterval(() => { if (screen === 'game' && G) $('gTime').textContent = fmt(elapsed()); }, 500);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { stopClock(); persist(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { stopClock(); persist(); flushSave(); } });
+  if (PG) {
+    // The platform mutes or pauses the game for tab switches and ads; it stays silent until released.
+    const quiet = () => { if (!ac) return; if (pgMuted || pgPaused) ac.suspend().catch(() => {}); else if (S.settings.sound) ac.resume().catch(() => {}); };
+    pgMuted = PG.platform.isAudioEnabled === false;
+    PG.platform.on(PG.EVENT_NAME.AUDIO_STATE_CHANGED, on => { pgMuted = !on; quiet(); });
+    PG.platform.on(PG.EVENT_NAME.PAUSE_STATE_CHANGED, p => { pgPaused = !!p; if (p) { stopClock(); persist(); flushSave(); } quiet(); });
+  }
 
   function setCells(changes) { // changes: [[i, newValue]]
     const openCount = a => Object.values(a.flowers).filter(x => x === 'open').length, openBefore = openCount(analyse());
@@ -721,6 +750,7 @@
       }
     } else if (!S.levels[G.id.slice(1)]) S.levels[G.id.slice(1)] = res;
     track('solve', { id: G.id, time, hints: G.hints });
+    pgMsg('level_completed', { world: G.kind === 'D' ? 'daily' : 'levels', level: G.id.slice(1) });
     persist();
     bloomChord();
     tip('');
@@ -737,9 +767,10 @@
       (unlocked ? '<p><b>New skin unlocked:</b> ' + unlocked.name + '. Turn it on in Settings.</p>' : '') +
       (res.newFly ? '<p><b>A new firefly is knocking!</b> ' + res.newFly + ' is waiting in your jar. Tap the jar to meet it.</p>' : '') +
       '<div class="row">' + btns + '</div>', p => {
-      p.querySelector('#rHome').onclick = () => { closeDialog(); show('home'); };
+      const brk = () => { if (isDaily || +id.slice(1) >= 4) adBreak(); };
+      p.querySelector('#rHome').onclick = () => { closeDialog(); show('home'); brk(); };
       if (isDaily) p.querySelector('#rShare').onclick = () => share(id.slice(1));
-      else p.querySelector('#rNext').onclick = () => { closeDialog(); openLevel(Math.min(200, +id.slice(1) + 1)); };
+      else p.querySelector('#rNext').onclick = () => { closeDialog(); openLevel(Math.min(200, +id.slice(1) + 1)); brk(); };
     });
   }
   async function share(d) {
@@ -1021,6 +1052,7 @@
     else if (data && data.screen === 'levels') show('levels');
     else show('home');
     if (!Object.keys(S.levels).length && !Object.keys(S.daily.solved).length && !(data && data.screen)) setTimeout(S.tutDone ? rulesDialog : welcomeDialog, 300);
+    if (PG) { try { PG.setGameLoadingProgress(100); } catch (e) { /* ignore */ } requestAnimationFrame(() => requestAnimationFrame(() => pgMsg('game_ready'))); }
   }
   window.claude?.hot?.snapshot?.(() => { persist(); return snapshot(); });
   if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});

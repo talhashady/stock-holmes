@@ -1,0 +1,11 @@
+{
+    "advertisement": {
+        "interstitial": {
+            "preloadOnStart": "level_completed",
+            "placementFallback": "level_completed",
+            "placements": [
+                { "id": "level_completed" }
+            ]
+        }
+    }
+}
