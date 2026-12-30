@@ -563,7 +563,7 @@
       const t = reduceMotion ? 0 : performance.now();
       c.translate(0, Math.sin(t / 520 + x * 0.05) * cs * 0.025);
       c.scale(1 + Math.sin(t / 90 + y) * 0.035, 1);
-      sprite(c, ART.firefly, 0, 0, cs * 0.62); c.restore(); return;
+      sprite(c, ART.firefly, 0, 0, cs * 0.84); c.restore(); return;
     }
     c.fillStyle = 'rgba(220,232,255,.75)';
     c.beginPath(); c.ellipse(-cs * 0.09, -cs * 0.06, cs * 0.09, cs * 0.05, -0.5, 0, 7); c.fill();
