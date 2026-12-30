@@ -1,0 +1,23 @@
+{
+  "appId": "com.glowmeadow.game",
+  "appName": "Glowmeadow",
+  "webDir": "www",
+  "backgroundColor": "#0a1230",
+  "android": {
+    "backgroundColor": "#0a1230",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 900,
+      "launchAutoHide": true,
+      "backgroundColor": "#0a1230",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "backgroundColor": "#0a1230",
+      "style": "DARK"
+    }
+  }
+}

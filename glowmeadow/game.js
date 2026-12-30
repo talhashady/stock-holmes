@@ -996,6 +996,21 @@
   cv.addEventListener('focus', () => draw());
   cv.addEventListener('blur', () => draw());
 
+  // ---------- Android app (Capacitor) ----------
+  // In the app build, the phone's back button closes a window, then returns home, then exits.
+  const CapApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (CapApp) {
+    document.body.classList.add('native');
+    CapApp.addListener('backButton', () => {
+      if ($('dlg').classList.contains('on')) closeDialog();
+      else if (document.body.classList.contains('clip')) setClip(false);
+      else if (screen !== 'home') show('home');
+      else CapApp.exitApp();
+    });
+    CapApp.addListener('pause', () => { stopClock(); persist(); ambient(false); });
+    CapApp.addListener('resume', () => { ambient(S.settings.sound); });
+  }
+
   // ---------- boot ----------
   function snapshot() { return { screen, id: G ? G.id : null }; }
   function start(data) {

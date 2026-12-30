@@ -1,0 +1,20 @@
+{
+  "name": "glowmeadow-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Android app wrapper for the Glowmeadow web game",
+  "scripts": {
+    "web": "node scripts/build-web.mjs",
+    "sync": "npm run web && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/splash-screen": "^9.0.3",
+    "@capacitor/status-bar": "^9.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1"
+  }
+}
