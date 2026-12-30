@@ -673,8 +673,6 @@
   let G = null; // {id, kind, p, cells, undo, hints, elapsed, startAt, done, hint}
   const TIPS = {
     L1: 'Every colored garden needs one firefly. Tap a spot to free a firefly. Tap twice for grass.',
-    L2: 'Fireflies are shy: they never touch, not even at the corners.',
-    L3: 'Tap a spot twice to grow grass where a firefly can\'t go. Drag your finger to grow lots of grass at once.',
     L21: 'New: moonflowers. Each one needs a firefly right next to it to bloom, and it can\'t hold one itself.'
   };
   function openLevel(L) { open('L' + L); }
