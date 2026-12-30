@@ -29,17 +29,17 @@
     bud: 'assets/moonflower-bud.png',     // square, transparent, closed bud with stem
     bloom: 'assets/moonflower-open.png',  // square, transparent, open flower, same stem
     grass: 'assets/grass.png',            // square, transparent, small tuft of grass
-    logo: 'assets/logo.png',              // home screen mark, replaces the moon
+    logo: 'assets/firefly.png',           // home screen mark, replaces the moon
     background: 'assets/background.jpg'   // home and game background
   };
-  const ART_ON = []; // e.g. ['firefly', 'bud', 'bloom', 'grass', 'logo', 'background']
+  const ART_ON = ['firefly', 'bud', 'bloom', 'grass', 'logo', 'background']; // art made with Recraft
   const ART = {};
   for (const k of ART_ON) {
     const im = new Image();
     im.onload = () => {
       ART[k] = im;
-      if (k === 'background') { document.body.style.backgroundImage = 'linear-gradient(rgba(10,18,48,.55),rgba(10,18,48,.75)),url(' + ART_FILES[k] + ')'; document.body.style.backgroundSize = 'cover'; }
-      else if (k === 'logo') { const m = document.querySelector('.moon'); m.style.background = 'none'; m.style.boxShadow = 'none'; m.innerHTML = '<img src="' + ART_FILES[k] + '" alt="" style="width:100%;height:100%;object-fit:contain">'; }
+      if (k === 'background') { $('bgart').style.backgroundImage = 'url(' + ART_FILES[k] + ')'; $('bgart').classList.add('on'); }
+      else if (k === 'logo') { const m = document.querySelector('.moon'); m.classList.add('art'); m.innerHTML = '<img src="' + ART_FILES[k] + '" alt="" style="width:100%;height:100%;object-fit:contain">'; }
       else { draw(); if (screen === 'home') renderHome(); }
     };
     im.src = ART_FILES[k];
@@ -125,14 +125,58 @@
     }, 1700);
   }
 
-  // ---------- background ----------
+  // ---------- background: a living meadow ----------
+  // Fireflies wander and blink on a canvas behind the page. burst(x, y) throws sparks for wins.
+  const meadow = { cv: $('sky'), flies: [], sparks: [], w: 0, h: 0, dpr: 1, glow: null, raf: 0 };
   {
-    const sky = $('sky'); let h = '';
     const r = GM.rng(7);
-    for (let i = 0; i < 70; i++) h += '<i class="star" style="left:' + (r() * 100).toFixed(1) + '%;top:' + (r() * 60).toFixed(1) + '%;opacity:' + (0.2 + r() * 0.6).toFixed(2) + '"></i>';
-    for (let i = 0; i < 12; i++) h += '<i class="fly" style="left:' + (r() * 100).toFixed(1) + '%;top:' + (40 + r() * 55).toFixed(1) + '%;animation-delay:' + (-r() * 9).toFixed(1) + 's"></i>';
-    sky.innerHTML = h;
+    for (let i = 0; i < 26; i++) meadow.flies.push({ x: r(), y: 0.35 + r() * 0.65, a: r() * 6.28, sp: 0.00004 + r() * 0.00006, ph: r() * 6.28, rate: 0.6 + r() * 0.9, s: 0.6 + r() * 0.8 });
+    const g = document.createElement('canvas'); g.width = g.height = 64;
+    const gc = g.getContext('2d'), rg = gc.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0, 'rgba(255,250,210,1)'); rg.addColorStop(0.18, 'rgba(255,224,120,.9)'); rg.addColorStop(0.45, 'rgba(255,200,80,.25)'); rg.addColorStop(1, 'rgba(255,200,80,0)');
+    gc.fillStyle = rg; gc.fillRect(0, 0, 64, 64); meadow.glow = g;
   }
+  function ambSize() {
+    meadow.dpr = Math.min(2, devicePixelRatio || 1); meadow.w = innerWidth; meadow.h = innerHeight;
+    meadow.cv.width = meadow.w * meadow.dpr; meadow.cv.height = meadow.h * meadow.dpr;
+    if (reduceMotion) ambDraw(performance.now(), 0);
+  }
+  let ambLast = 0;
+  function ambDraw(now, dt) {
+    const c = meadow.cv.getContext('2d'), W = meadow.w, H = meadow.h;
+    c.setTransform(meadow.dpr, 0, 0, meadow.dpr, 0, 0); c.clearRect(0, 0, W, H);
+    c.globalCompositeOperation = 'lighter';
+    for (const f of meadow.flies) {
+      f.a += (Math.sin(now / 1700 + f.ph * 3) * 0.9) * dt / 1000;
+      f.x += Math.cos(f.a) * f.sp * dt; f.y += Math.sin(f.a) * f.sp * dt * 0.7;
+      if (f.x < -0.05) f.x = 1.05; if (f.x > 1.05) f.x = -0.05;
+      if (f.y < 0.3) f.a = Math.abs(f.a) % 3.14; if (f.y > 1.02) f.a = -Math.abs(f.a) % 3.14;
+      const blink = reduceMotion ? 0.7 : Math.pow(0.5 + 0.5 * Math.sin(now / 1000 * f.rate + f.ph), 2.2);
+      const R = (10 + 16 * blink) * f.s;
+      c.globalAlpha = 0.15 + 0.85 * blink;
+      c.drawImage(meadow.glow, f.x * W - R, f.y * H - R, R * 2, R * 2);
+    }
+    for (let i = meadow.sparks.length - 1; i >= 0; i--) {
+      const p = meadow.sparks[i]; p.t += dt;
+      if (p.t > p.life) { meadow.sparks.splice(i, 1); continue; }
+      p.vy += 0.00025 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      const k = 1 - p.t / p.life, R = p.r * (0.4 + k);
+      c.globalAlpha = k; c.drawImage(meadow.glow, p.x - R, p.y - R, R * 2, R * 2);
+    }
+    c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+  }
+  function ambLoop(now) {
+    const dt = Math.min(50, now - (ambLast || now)); ambLast = now;
+    if (!document.hidden) ambDraw(now, dt);
+    meadow.raf = requestAnimationFrame(ambLoop);
+  }
+  function burst(x, y, n) {
+    if (reduceMotion) return;
+    const r = Math.random;
+    for (let i = 0; i < (n || 46); i++) { const a = r() * 6.28, v = 0.12 + r() * 0.38; meadow.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.25, t: 0, life: 900 + r() * 900, r: 8 + r() * 14 }); }
+  }
+  addEventListener('resize', ambSize); ambSize();
+  if (!reduceMotion) meadow.raf = requestAnimationFrame(ambLoop);
 
   // ---------- screens and dialogs ----------
   let screen = 'home';
@@ -380,6 +424,7 @@
     const ok = p.sol.every((x, y) => G.cells[y * p.n + x] === 2) && G.cells.filter(v => v === 2).length === p.n;
     if (!ok) return;
     stopClock(); G.done = true; G.win = performance.now();
+    { const r = cv.getBoundingClientRect(); setTimeout(() => burst(r.left + r.width / 2, r.top + r.height / 2, 60), 350); }
     const time = G.elapsed, res = { time, hints: G.hints };
     const first = G.kind === 'D' ? !S.daily.solved[G.id.slice(1)] : !S.levels[G.id.slice(1)];
     const added = first ? p.n : 0; // replays don't refill the jar
@@ -436,7 +481,7 @@
   function resize() {
     if (screen !== 'game') return;
     const w = $('boardwrap');
-    const avail = Math.min(w.clientWidth, Math.max(260, w.clientHeight - 8), 600);
+    const avail = Math.min(w.clientWidth - 18, Math.max(260, w.clientHeight - 22), 600);
     size = Math.floor(avail); dpr = devicePixelRatio || 1;
     cv.style.width = size + 'px'; cv.style.height = size + 'px';
     cv.width = size * dpr; cv.height = size * dpr;
@@ -460,8 +505,11 @@
     }
     c.restore();
   }
-  function drawGrass(c, x, y, cs, col, hinted) {
-    if (ART.grass && !hinted) { sprite(c, ART.grass, x, y + cs * 0.06, cs * 0.56); return; }
+  function drawGrass(c, x, y, cs, col, hinted, sway) {
+    if (ART.grass && !hinted) {
+      c.save(); c.translate(x, y + cs * 0.3); c.rotate(sway || 0);
+      sprite(c, ART.grass, 0, -cs * 0.24, cs * 0.56); c.restore(); return;
+    }
     c.strokeStyle = col; c.lineWidth = Math.max(1.5, cs * 0.05); c.lineCap = 'round';
     const b = y + cs * 0.64;
     c.beginPath();
@@ -470,16 +518,16 @@
     c.moveTo(x + cs * 0.1, b); c.quadraticCurveTo(x + cs * 0.12, b - cs * 0.14, x + cs * 0.18, b - cs * 0.22);
     c.stroke();
   }
-  function drawFlower(c, x, y, cs, state) {
+  function drawFlower(c, x, y, cs, state, pop) {
     const im = state === 'open' ? ART.bloom : ART.bud;
     if (im) {
-      c.save(); c.translate(x, y);
+      c.save(); c.translate(x, y); if (pop != null && pop !== 1) c.scale(pop, pop);
       if (state === 'open') {
         const g = c.createRadialGradient(0, 0, 0, 0, 0, cs * 0.46);
         g.addColorStop(0, 'rgba(255,240,200,.45)'); g.addColorStop(1, 'rgba(255,240,200,0)');
         c.fillStyle = g; c.beginPath(); c.arc(0, 0, cs * 0.46, 0, 7); c.fill();
       }
-      sprite(c, im, 0, 0, cs * 0.8);
+      sprite(c, im, 0, 0, state === 'open' ? cs * 0.74 : cs * 0.8);
       if (state === 'wilt') { c.strokeStyle = '#ff7a7a'; c.lineWidth = Math.max(2, cs * 0.05); c.beginPath(); c.arc(0, 0, cs * 0.4, 0, 7); c.stroke(); }
       c.restore(); return;
     }
@@ -511,7 +559,12 @@
     g.addColorStop(0, bad ? 'rgba(255,110,110,.75)' : 'rgba(255,224,120,.8)');
     g.addColorStop(1, bad ? 'rgba(255,110,110,0)' : 'rgba(255,200,80,0)');
     c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, 7); c.fill();
-    if (ART.firefly) { sprite(c, ART.firefly, 0, 0, cs * 0.66); c.restore(); return; }
+    if (ART.firefly) {
+      const t = reduceMotion ? 0 : performance.now();
+      c.translate(0, Math.sin(t / 520 + x * 0.05) * cs * 0.025);
+      c.scale(1 + Math.sin(t / 90 + y) * 0.035, 1);
+      sprite(c, ART.firefly, 0, 0, cs * 0.62); c.restore(); return;
+    }
     c.fillStyle = 'rgba(220,232,255,.75)';
     c.beginPath(); c.ellipse(-cs * 0.09, -cs * 0.06, cs * 0.09, cs * 0.05, -0.5, 0, 7); c.fill();
     c.beginPath(); c.ellipse(cs * 0.09, -cs * 0.06, cs * 0.09, cs * 0.05, 0.5, 0, 7); c.fill();
@@ -563,8 +616,12 @@
       if (p.flower[i]) {
         let st = winP ? 'open' : a.flowers[i];
         if (st === 'wilt' && !S.settings.glow) st = 'bud';
-        drawFlower(c, cx, cy, cs, st);
-      } else if (G.cells[i] === 1) drawGrass(c, cx, cy, cs, k.grass);
+        G.openAt = G.openAt || {};
+        if (st === 'open') { if (!G.openAt[i]) G.openAt[i] = now; } else delete G.openAt[i];
+        let pop = 1;
+        if (st === 'open' && !reduceMotion) { const t = Math.min(1, (now - G.openAt[i]) / 480), b = 2.2; pop = 1 + (b + 1) * Math.pow(t - 1, 3) + b * Math.pow(t - 1, 2); pop = Math.max(0.2, pop); }
+        drawFlower(c, cx, cy, cs, st, pop);
+      } else if (G.cells[i] === 1) drawGrass(c, cx, cy, cs, k.grass, false, reduceMotion ? 0 : Math.sin(now / 900 + i * 1.7) * 0.09);
     }
     for (const i of a.stars) {
       const cx = (i % n + 0.5) * cs, cy = (((i / n) | 0) + 0.5) * cs;
@@ -588,7 +645,7 @@
       c.strokeRect((cursor % n) * cs + 2, ((cursor / n) | 0) * cs + 2, cs - 4, cs - 4);
     }
     cv.setAttribute('aria-label', 'Board ' + n + ' by ' + n + ', ' + a.stars.length + ' of ' + n + ' fireflies placed');
-    const animating = (G.win && winP < 1) || (!reduceMotion && a.stars.length);
+    const animating = (G.win && winP < 1) || !reduceMotion;
     if (animating) raf = requestAnimationFrame(draw);
   }
 
