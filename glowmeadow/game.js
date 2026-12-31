@@ -421,7 +421,7 @@
   }
   function ambLoop(now) {
     const dt = Math.min(50, now - (ambLast || now)); ambLast = now;
-    if (!document.hidden) ambDraw(now, dt);
+    if (!document.hidden && !pgPaused) ambDraw(now, dt);
     meadow.raf = requestAnimationFrame(ambLoop);
   }
   function burst(x, y, n) {
@@ -542,7 +542,7 @@
     $('panel').innerHTML = html;
     $('dlg').classList.add('on');
     if (onOpen) onOpen($('panel'));
-    const f = $('panel').querySelector('button'); if (f) f.focus();
+    const f = $('panel').querySelector('button'); if (f) f.focus({ preventScroll: true }); $('panel').scrollTop = 0;
   }
   function closeDialog() { $('dlg').classList.remove('on'); }
   $('dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeDialog(); });
@@ -835,7 +835,7 @@
     const quiet = () => { if (!ac) return; if (pgMuted || pgPaused) ac.suspend().catch(() => {}); else if (S.settings.sound) ac.resume().catch(() => {}); };
     pgMuted = PG.platform.isAudioEnabled === false;
     PG.platform.on(PG.EVENT_NAME.AUDIO_STATE_CHANGED, on => { pgMuted = !on; if (!on) suspenseStop(0.1); quiet(); bgm(); });
-    PG.platform.on(PG.EVENT_NAME.PAUSE_STATE_CHANGED, p => { pgPaused = !!p; if (p) { stopClock(); persist(); flushSave(); suspenseStop(0.1); } quiet(); bgm(); });
+    PG.platform.on(PG.EVENT_NAME.PAUSE_STATE_CHANGED, p => { pgPaused = !!p; document.body.classList.toggle('pgpause', pgPaused); if (p) { stopClock(); persist(); flushSave(); suspenseStop(0.1); } quiet(); bgm(); });
   }
 
   function setCells(changes) { // changes: [[i, newValue]]
@@ -976,7 +976,7 @@
   function resize() {
     if (screen !== 'game') return;
     const w = $('boardwrap');
-    const avail = Math.min(w.clientWidth - 18, Math.max(260, w.clientHeight - 22), 600);
+    const avail = Math.min(w.clientWidth - 18, Math.max(innerHeight < 560 ? 160 : 260, w.clientHeight - 22), 600);
     size = Math.floor(avail); dpr = devicePixelRatio || 1;
     cv.style.width = size + 'px'; cv.style.height = size + 'px';
     cv.width = size * dpr; cv.height = size * dpr;
@@ -1073,6 +1073,7 @@
 
   let raf = 0;
   function draw() {
+    if (pgPaused) { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); return; } // frozen while the platform pauses the game
     if (!G || screen !== 'game') return;
     cancelAnimationFrame(raf);
     const c = cv.getContext('2d'), p = G.p, n = p.n, cs = size / n, k = skin(), now = performance.now();
@@ -1246,6 +1247,7 @@
   }
   function introLoop(now) {
     if (!intro.on) return;
+    if (pgPaused) { intro.last = now; intro.raf = requestAnimationFrame(introLoop); return; }
     const dt = Math.min(40, now - intro.last); intro.last = now;
     const jar = $('ijar'), W = jar.clientWidth, fly = $('ifly');
     if (intro.wait > 0) intro.wait -= dt;

@@ -83,6 +83,7 @@ button.ghost{border-color:transparent}
 .top .time{background:rgba(16,26,66,.55);border-radius:12px;padding:4px 10px;min-width:0}
 .iconbtn svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 body.clip .top,body.clip .tools,body.clip .tip{visibility:hidden}
+body.pgpause *,body.pgpause *::before,body.pgpause *::after{animation-play-state:paused!important;transition:none!important}
 #clipexit{display:none;position:fixed;right:12px;top:12px;opacity:.35}
 body.clip #clipexit{display:block}
 
@@ -248,6 +249,37 @@ textarea{width:100%;font:15px/1.4 Nunito,sans-serif;color:var(--ink);background:
 .note{color:var(--muted);font-size:13px}
 .arch{display:grid;gap:8px}
 .arch button{display:flex;justify-content:space-between;background:var(--card2);text-align:left}
+
+/* short screens (square embeds, small laptops): compact home */
+@media(max-height:760px){
+.hwrap{gap:8px;padding-bottom:12px}
+#home .logo{margin-top:4px;font-size:clamp(34px,9vw,52px)}
+.bigplay{width:min(58vw,220px,32vh)}
+.bigplay .pn{font-size:clamp(44px,9vh,78px)}
+.tile{min-height:86px;padding:10px 6px}
+.tile svg{width:36px;height:36px}.tile canvas{width:42px;height:42px}
+}
+/* phones held sideways: side-by-side layouts */
+@media(orientation:landscape) and (max-height:560px){
+.hwrap{padding-right:92px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"top top" "logo play" "tag play" "path play" "chap play" "tiles play";column-gap:28px;row-gap:6px;align-items:center;justify-items:center;max-width:900px;padding-bottom:8px}
+.htop{grid-area:top;padding-top:6px;justify-self:stretch}
+#home .logo{grid-area:logo;font-size:clamp(30px,11vh,46px);margin:0}
+.tag{grid-area:tag;font-size:14px}
+.path{grid-area:path}.chap{grid-area:chap}
+.tiles{grid-area:tiles;margin-top:2px;gap:8px}
+.bigplay{grid-area:play;width:min(60vh,230px);margin:0}
+.bigplay .pn{font-size:clamp(40px,14vh,72px)}
+.tile{min-height:66px;padding:6px 4px;gap:2px}
+.tile svg{width:26px;height:26px}.tile canvas{width:32px;height:32px}
+#game .wrap{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(210px,290px);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"top top" "board tip" "board tools";column-gap:18px;max-width:980px;height:100vh;height:100dvh}
+#game .top{grid-area:top;padding:4px 0 0}
+#jar{right:12px}
+#game .wrap,#levels .wrap{padding-right:88px}
+#game .boardwrap{grid-area:board;min-height:0;padding:0 0 10px}
+#game .tip{grid-area:tip;align-self:center;margin:0}
+#game .tools{grid-area:tools;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:0 0 12px}
+#game .tools button{padding:6px 4px;font-size:13px}
+}
 </style>
 </head>
 <body>
