@@ -503,6 +503,8 @@
   // ---------- screens and dialogs ----------
   let screen = 'home';
   function show(name) {
+    // leaving level 1 halfway through the tutorial counts as done with it: no more auto-starts
+    if (name !== 'game' && G && G.tut) { G.tut = null; S.tutDone = true; save(); }
     screen = name;
     for (const s of ['home', 'game', 'levels']) $(s).classList.toggle('on', s === name);
     document.body.dataset.screen = name;
@@ -570,7 +572,7 @@
       p.querySelector('#sStart').onclick = e => {
         if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again'; return; }
         // back to level 1: levels and the puzzle in progress are cleared, the jar and settings are kept
-        S.levels = {}; S.cur = {}; S.tutDone = false; save(); closeDialog(); show('home'); showIntro(firstSteps);
+        S.levels = {}; S.cur = {}; S.tutDone = false; S.autoL1 = false; save(); closeDialog(); show('home'); showIntro(firstSteps);
       };
       p.querySelector('#sReset').onclick = e => {
         if (e.target.dataset.sure) { const st = S.settings; S = blank(); S.settings = st; save(); closeDialog(); show('home'); showIntro(firstSteps); }
@@ -1283,7 +1285,8 @@
     setTimeout(() => endIntro(false), 1300);
   };
   $('iskip').onclick = () => endIntro(true);
-  const firstSteps = () => { if (!S.tutDone) { delete S.cur.L1; openLevel(1); } };
+  // Straight into level 1 only the first time (or after Start over). After that the game opens at home.
+  const firstSteps = () => { if (!S.tutDone && !S.autoL1 && !Object.keys(S.levels).length) { S.autoL1 = true; save(); delete S.cur.L1; openLevel(1); } };
 
   // ---------- boot ----------
   function snapshot() { return { screen, id: G ? G.id : null }; }
