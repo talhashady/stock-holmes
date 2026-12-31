@@ -59,7 +59,9 @@
     im.onload = () => { ART['fly_' + f.id] = im; if (typeof draw === 'function') { draw(); if (screen === 'home') renderHome(); } };
     im.src = f.file;
   }
-  const curFly = () => FLIES.find(f => f.id === S.settings.fly && S.jar >= f.at) || FLIES[0];
+  // The jar is a wallet: fireflies freed go in, and new firefly friends cost fireflies (f.at).
+  const owns = f => f.at === 0 || (S.owned || []).includes(f.id);
+  const curFly = () => FLIES.find(f => f.id === S.settings.fly && owns(f)) || FLIES[0];
   const flyImg = () => ART['fly_' + curFly().id] || null;
   function sprite(c, im, x, y, w) {
     const h = w * im.naturalHeight / im.naturalWidth;
@@ -87,6 +89,14 @@
     // Sound used to be off by default. Turn it on once for saves that never chose it.
     if (S.settings.sfxV !== 1) { S.settings.sound = true; S.settings.sfxV = 1; }
     if (S.tutDone === undefined) S.tutDone = Object.keys(S.levels).length > 0 || Object.keys(S.daily.solved).length > 0;
+    // Fireflies used to unlock at a total; now they are bought. Old saves keep the firefly they were
+    // using and pay for it once; the lifetime total keeps the meadow skins they had.
+    if (!Array.isArray(S.owned)) {
+      S.total = S.jar; S.owned = [];
+      const cur = FLIES.find(f => f.id === S.settings.fly);
+      if (cur && cur.at > 0 && S.jar >= cur.at) { S.owned.push(cur.id); S.jar -= cur.at; }
+    }
+    if (typeof S.total !== 'number') S.total = S.jar;
     // The guided tutorial with Sunny is new: show it once to everyone, old saves included.
     if (S.tutV !== 2) { S.tutV = 2; S.tutDone = false; delete S.cur.L1; }
   }
@@ -462,21 +472,33 @@
   }
   function flyDialog() {
     const tiles = FLIES.map(f => {
-      const locked = S.jar < f.at, on = f.id === curFly().id;
-      return '<button class="flytile' + (on ? ' on' : '') + (locked ? ' locked' : '') + '" data-fly="' + f.id + '"' + (locked ? ' aria-disabled="true"' : '') +
-        ' aria-label="' + f.name + (locked ? ', unlocks at ' + f.at + ' fireflies' : on ? ', chosen' : '') + '">' +
-        '<span class="ft">' + flyThumb(f, 56) + '</span><b>' + (locked ? '?' : f.name) + '</b>' +
-        '<small>' + (locked ? 'at ' + f.at + ' fireflies' : on ? 'chosen' : f.id === S.newFly ? 'new!' : 'tap to pick') + '</small></button>';
+      const have = owns(f), on = f.id === curFly().id, afford = !have && S.jar >= f.at;
+      return '<button class="flytile' + (on ? ' on' : '') + (have ? '' : ' locked') + (afford ? ' afford' : '') + '" data-fly="' + f.id + '"' +
+        ' aria-label="' + f.name + (have ? (on ? ', chosen' : ', yours') : ', costs ' + f.at + ' fireflies') + '">' +
+        '<span class="ft">' + flyThumb(f, 56) + '</span><b>' + f.name + '</b>' +
+        '<small>' + (have ? (on ? 'chosen' : 'tap to pick') : afford ? 'Buy: ' + f.at + ' ✦' : f.at + ' ✦') + '</small></button>';
     }).join('');
-    const next = FLIES.find(f => f.at > S.jar);
-    dialog('<h2>Your firefly</h2><p class="jarline"><b>' + S.jar + '</b> fireflies in your jar' + (next ? ' · ' + (next.at - S.jar) + ' more to meet the next one' : ' · you met them all!') + '</p>' +
+    const next = FLIES.filter(f => !owns(f)).sort((x, y) => x.at - y.at)[0];
+    const line = !next ? 'you have every firefly!' : S.jar >= next.at ? 'you can buy ' + next.name + '!' : (next.at - S.jar) + ' more to buy ' + next.name;
+    dialog('<h2>Your fireflies</h2><p class="jarline"><b>' + S.jar + '</b> ✦ fireflies to spend · ' + line + '</p>' +
       '<div class="flygrid">' + tiles + '</div>' +
-      '<p class="note">Solve meadows to fill the jar. Every solve adds fireflies.</p><div class="row"><button class="main" id="fDone">Done</button></div>', p => {
+      '<p class="note">Solve meadows to fill your jar, then spend fireflies on new firefly friends.</p><div class="row"><button class="main" id="fDone">Done</button></div>', p => {
       paintClassic(p);
       p.querySelector('#fDone').onclick = closeDialog;
       for (const b of p.querySelectorAll('.flytile')) b.onclick = () => {
         const f = FLIES.find(x => x.id === b.dataset.fly);
-        if (S.jar < f.at) { play('locked'); toast('Collect ' + (f.at - S.jar) + ' more fireflies to meet this one'); return; }
+        if (!owns(f)) {
+          if (S.jar < f.at) { play('locked'); toast('Free ' + (f.at - S.jar) + ' more fireflies to buy ' + f.name); return; }
+          if (!b.dataset.sure) { // ask once: tap again to spend
+            b.dataset.sure = 1; b.querySelector('small').textContent = 'Tap again to buy'; play('tap');
+            setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.querySelector('small').textContent = 'Buy: ' + f.at + ' ✦'; } }, 3000);
+            return;
+          }
+          S.jar -= f.at; S.owned.push(f.id); S.settings.fly = f.id; S.newFly = null; save(); flushSave(); updateJar(); draw(); // spending is saved at once
+          const r = b.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 40); play('bloom');
+          toast(f.name + ' is yours!'); track('buy_fly', { fly: f.id, cost: f.at });
+          flyDialog(); return;
+        }
         S.settings.fly = f.id; save(); updateJar(); draw();
         for (const t of p.querySelectorAll('.flytile')) { const sel = t === b; t.classList.toggle('on', sel); const sm = t.querySelector('small'); if (!t.classList.contains('locked')) sm.textContent = sel ? 'chosen' : 'tap to pick'; }
         play('pick');
@@ -548,7 +570,7 @@
     });
   }
   function settingsDialog() {
-    const sk = SKINS.map((k, i) => '<option value="' + i + '"' + (S.jar < k.at ? ' disabled' : '') + (i === S.settings.skin ? ' selected' : '') + '>' + k.name + (S.jar < k.at ? ' (at ' + k.at + ' fireflies)' : '') + '</option>').join('');
+    const sk = SKINS.map((k, i) => '<option value="' + i + '"' + (S.total < k.at ? ' disabled' : '') + (i === S.settings.skin ? ' selected' : '') + '>' + k.name + (S.total < k.at ? ' (after ' + k.at + ' fireflies freed)' : '') + '</option>').join('');
     dialog('<h2>Settings</h2>' +
       '<div class="setting"><span>Sound</span><button class="toggle" id="sSound" aria-pressed="' + S.settings.sound + '">' + (S.settings.sound ? 'On' : 'Off') + '</button></div>' +
       '<div class="setting"><span>Music</span><button class="toggle" id="sMusic" aria-pressed="' + (S.settings.music !== false) + '">' + (S.settings.music !== false ? 'On' : 'Off') + '</button></div>' +
@@ -893,9 +915,9 @@
     const time = G.elapsed, res = { time, hints: G.hints };
     const first = G.kind === 'D' ? !S.daily.solved[G.id.slice(1)] : !S.levels[G.id.slice(1)];
     const added = first ? p.n : 0; // replays don't refill the jar
-    S.jar += added;
-    const unlocked = added ? SKINS.find(k => k.at > S.jar - added && k.at <= S.jar) : null;
-    const newFly = added ? FLIES.find(f => f.at > S.jar - added && f.at <= S.jar) : null;
+    S.jar += added; S.total += added;
+    const unlocked = added ? SKINS.find(k => k.at > S.total - added && k.at <= S.total) : null;
+    const newFly = added ? FLIES.find(f => !owns(f) && f.at > S.jar - added && f.at <= S.jar) : null; // just became affordable
     if (newFly) { S.newFly = newFly.id; res.newFly = newFly.name; }
     updateJar();
     res.added = added;
@@ -926,7 +948,7 @@
       '<p class="big">' + fmt(res.time) + '</p><p>' + res.hints + ' hint' + (res.hints === 1 ? '' : 's') + (res.added ? ' · ' + res.added + ' fireflies added to your jar' : ' · replay, jar unchanged') +
       (isDaily ? ' · ' + currentStreak() + '-day streak' : '') + '</p>' +
       (unlocked ? '<p><b>New skin unlocked:</b> ' + unlocked.name + '. Turn it on in Settings.</p>' : '') +
-      (res.newFly ? '<p><b>A new firefly is knocking!</b> ' + res.newFly + ' is waiting in your jar. Tap the jar to meet it.</p>' : '') +
+      (res.newFly ? '<p><b>You have enough fireflies to buy ' + res.newFly + '!</b> Tap the jar in the corner.</p>' : '') +
       '<div class="row">' + btns + '</div>', p => {
       const brk = () => { if (isDaily || +id.slice(1) >= 4) adBreak(); };
       p.querySelector('#rHome').onclick = () => { closeDialog(); show('home'); brk(); };
