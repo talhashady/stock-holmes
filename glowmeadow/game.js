@@ -479,10 +479,12 @@
         '<small>' + (have ? (on ? 'chosen' : 'tap to pick') : afford ? 'Buy: ' + f.at + ' ✦' : f.at + ' ✦') + '</small></button>';
     }).join('');
     const next = FLIES.filter(f => !owns(f)).sort((x, y) => x.at - y.at)[0];
+    const spent = FLIES.filter(f => f.at > 0 && owns(f)).reduce((t, f) => t + f.at, 0);
     const line = !next ? 'you have every firefly!' : S.jar >= next.at ? 'you can buy ' + next.name + '!' : (next.at - S.jar) + ' more to buy ' + next.name;
     dialog('<h2>Your fireflies</h2><p class="jarline"><b>' + S.jar + '</b> ✦ fireflies to spend · ' + line + '</p>' +
+      '<p class="sums">Freed <b>' + S.total + '</b> − spent <b>' + spent + '</b> = <b>' + S.jar + '</b> left</p>' +
       '<div class="flygrid">' + tiles + '</div>' +
-      '<p class="note">Solve meadows to fill your jar, then spend fireflies on new firefly friends.</p><div class="row"><button class="main" id="fDone">Done</button></div>', p => {
+      '<p class="note">Every puzzle you solve adds one firefly for each row. Spend them on new firefly friends.</p><div class="row"><button class="main" id="fDone">Done</button></div>', p => {
       paintClassic(p);
       p.querySelector('#fDone').onclick = closeDialog;
       for (const b of p.querySelectorAll('.flytile')) b.onclick = () => {
