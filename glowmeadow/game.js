@@ -1112,8 +1112,8 @@
     c.save(); c.globalAlpha = alpha == null ? 1 : alpha; c.translate(x, y);
     const R = cs * 0.5 * pulse;
     const g = c.createRadialGradient(0, 0, 0, 0, 0, R);
-    g.addColorStop(0, bad ? 'rgba(255,110,110,.75)' : 'rgba(255,224,120,.8)');
-    g.addColorStop(1, bad ? 'rgba(255,110,110,0)' : 'rgba(255,200,80,0)');
+    g.addColorStop(0, bad ? 'rgba(255,60,60,.95)' : 'rgba(255,224,120,.8)');
+    g.addColorStop(1, bad ? 'rgba(255,60,60,0)' : 'rgba(255,200,80,0)');
     c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, 7); c.fill();
     const fim = forceClassic ? null : flyImg();
     if (fim) {
@@ -1128,6 +1128,26 @@
     c.fillStyle = bad ? '#ff9a8a' : '#fff1a8';
     c.beginPath(); c.ellipse(0, cs * 0.05, cs * 0.07, cs * 0.1, 0, 0, 7); c.fill();
     c.fillStyle = '#2b2a3a'; c.beginPath(); c.arc(0, -cs * 0.08, cs * 0.05, 0, 7); c.fill();
+    c.restore();
+  }
+
+  // A firefly that breaks a rule: red cell, pulsing red ring, and a "!" badge (not color alone).
+  function drawBadCell(c, x, y, cs, now) {
+    const k = reduceMotion ? 1 : 0.75 + 0.25 * Math.sin(now / 160);
+    c.save();
+    c.fillStyle = 'rgba(255,40,40,' + (0.38 * k).toFixed(3) + ')'; c.fillRect(x * cs + 1, y * cs + 1, cs - 2, cs - 2);
+    c.strokeStyle = 'rgba(255,70,70,' + k.toFixed(3) + ')'; c.lineWidth = Math.max(3, cs * 0.07);
+    c.shadowColor = '#ff2a2a'; c.shadowBlur = cs * 0.25;
+    const m = c.lineWidth / 2 + 2; c.strokeRect(x * cs + m, y * cs + m, cs - 2 * m, cs - 2 * m);
+    c.restore();
+  }
+  function drawBadBadge(c, x, y, cs) {
+    const r = Math.max(8, cs * 0.15), bx = (x + 1) * cs - r - 3, by = y * cs + r + 3;
+    c.save();
+    c.fillStyle = '#e8262a'; c.strokeStyle = '#fff'; c.lineWidth = Math.max(1.5, r * 0.22);
+    c.beginPath(); c.arc(bx, by, r, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = '#fff'; c.font = '900 ' + Math.round(r * 1.5) + 'px Nunito, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('!', bx, by + r * 0.08);
     c.restore();
   }
 
@@ -1188,7 +1208,16 @@
         drawFirefly(c, cx, cy, cs, burst, false, Math.max(0.18, 1 - winP * 0.82));
         const rise = winP > 0.45 ? Math.pow((winP - 0.45) / 0.55, 2) * cs * 1.6 : 0;
         drawFirefly(c, cx, cy - rise, cs, 1, false, 1 - Math.max(0, winP - 0.6) * 1.5);
-      } else drawFirefly(c, cx, cy, cs, pulse, S.settings.glow && a.bad.has(i));
+      } else {
+        const bad = S.settings.glow && a.bad.has(i);
+        G.badAt = G.badAt || {};
+        if (bad) { if (!G.badAt[i]) G.badAt[i] = now; } else delete G.badAt[i];
+        if (bad) drawBadCell(c, i % n, (i / n) | 0, cs, now);
+        // a wrong firefly shakes for a moment when it lands
+        const age = bad ? now - G.badAt[i] : 1e9, shake = !reduceMotion && age < 450 ? Math.sin(age / 28) * cs * 0.07 * (1 - age / 450) : 0;
+        drawFirefly(c, cx + shake, cy, cs, pulse, bad);
+        if (bad) drawBadBadge(c, i % n, (i / n) | 0, cs);
+      }
     }
     // hint targets
     if (G.hint) {
