@@ -13,7 +13,7 @@ const out = join(root, 'dist', 'game');
 
 rmSync(join(root, 'dist'), { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of ['engine.js', 'game.js']) cpSync(join(src, f), join(out, f));
+for (const f of ['engine.js', 'i18n.js', 'game.js']) cpSync(join(src, f), join(out, f));
 cpSync(join(src, 'assets'), join(out, 'assets'), { recursive: true });
 cpSync(join(root, 'fonts-cache'), join(out, 'fonts'), { recursive: true });
 cpSync(join(root, 'node_modules', '@playgama', 'bridge', 'dist', 'playgama-bridge.js'), join(out, 'playgama-bridge.js'));
@@ -30,6 +30,7 @@ const loader = `<script>
   bridge.initialize()
     .then(function () { progress(20); return bridge.storage.get(['${SAVE_KEY}']).catch(function () { return [null]; }); })
     .then(function (data) { window.__pgSave = data && data[0]; window.__pgReady = true; progress(40); return add('engine.js'); })
+    .then(function () { progress(60); return add('i18n.js'); })
     .then(function () { progress(70); return add('game.js'); })
     .catch(function (e) { console.error('Glowmeadow failed to start', e); });
 })();
@@ -41,7 +42,7 @@ html = html
   .replace(/<meta name="claude:[^>]*>\n?/g, '')
   .replace(/<link href="https:\/\/fonts\.googleapis\.com[^>]*>/, '<link href="fonts/fonts.css" rel="stylesheet">')
   .replace('<head>', '<head>\n<script src="playgama-bridge.js"></script>')
-  .replace('<script src="engine.js"></script>\n<script src="game.js"></script>', loader);
+  .replace('<script src="engine.js"></script>\n<script src="i18n.js"></script>\n<script src="game.js"></script>', loader);
 for (const bad of ['fonts.googleapis.com', 'src="game.js"']) if (html.includes(bad)) throw new Error('index.html not rewritten: ' + bad);
 if (/https?:\/\//.test(html.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, ''))) console.warn('warning: index.html still mentions an external URL');
 writeFileSync(join(out, 'index.html'), html);

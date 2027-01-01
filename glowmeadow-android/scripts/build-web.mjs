@@ -11,7 +11,7 @@ const fontsDir = join(root, 'fonts-cache');
 
 rmSync(www, { recursive: true, force: true });
 mkdirSync(www, { recursive: true });
-for (const f of ['index.html', 'engine.js', 'game.js']) cpSync(join(src, f), join(www, f));
+for (const f of ['index.html', 'engine.js', 'i18n.js', 'game.js']) cpSync(join(src, f), join(www, f));
 cpSync(join(src, 'assets'), join(www, 'assets'), { recursive: true });
 
 // fonts: download once into fonts-cache/, reuse after that

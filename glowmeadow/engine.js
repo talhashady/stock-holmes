@@ -142,10 +142,14 @@
     for (let i = 0; i < N; i++) if (p.flower[i]) flowers.push(i);
     return { n, N, reg: p.reg, rows, cols, regs, units, nb: nb8(n), flowers, names: names || range(n).map(k => 'patch ' + (k + 1)) };
   }
+  // Hint sentences are whole templates so they can be translated; the game may install a translator.
+  let TR = null;
+  const tr = (s, v) => TR ? TR(s, v) : s.replace(/\{(\w+)\}/g, (m, k) => v && k in v ? v[k] : m);
+  function setTranslator(f) { TR = f; }
   function unitName(ctx, u) {
-    if (u.kind === 'row') return 'row ' + (u.k + 1);
-    if (u.kind === 'col') return 'column ' + (u.k + 1);
-    return 'the ' + ctx.names[u.k] + ' patch';
+    if (u.kind === 'row') return tr('row {n}', { n: u.k + 1 });
+    if (u.kind === 'col') return tr('column {n}', { n: u.k + 1 });
+    return tr('the {name} patch', { name: ctx.names[u.k] });
   }
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -169,7 +173,7 @@
 
   function deadPart(ctx, s) {
     for (const u of ctx.units) if (!hasStar(s, u.cells) && !unk(s, u.cells).length) return unitName(ctx, u);
-    for (const f of ctx.flowers) if (!lit(ctx, s, f) && !unk(s, ctx.nb[f]).length) return 'a moonflower';
+    for (const f of ctx.flowers) if (!lit(ctx, s, f) && !unk(s, ctx.nb[f]).length) return tr('a moonflower');
     return null;
   }
   function combos(arr, k) {
@@ -180,7 +184,7 @@
     })(0, []);
     return out;
   }
-  const listNums = a => a.length === 2 ? a[0] + ' and ' + a[1] : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const listNums = a => tr('{a} and {b}', { a: a.slice(0, -1).join(', '), b: a[a.length - 1] });
 
   // Find the easiest next deduction. Returns {level, star:[], empty:[], focus:[], text} or null.
   function findStep(ctx, s) {
@@ -189,13 +193,13 @@
     for (const u of ctx.units) {
       if (hasStar(s, u.cells)) continue;
       const un = unk(s, u.cells);
-      if (un.length === 1) return { level: 1, star: un, empty: [], focus: u.cells, text: cap(unitName(ctx, u)) + ' has only one spot left, so its firefly goes there.' };
+      if (un.length === 1) return { level: 1, star: un, empty: [], focus: u.cells, text: tr('{Unit} has only one spot left, so its firefly goes there.', { Unit: cap(unitName(ctx, u)) }) };
     }
     // Level 2: moonflower with one free neighbor
     for (const f of ctx.flowers) {
       if (lit(ctx, s, f)) continue;
       const fr = unk(s, ctx.nb[f]);
-      if (fr.length === 1) return { level: 2, star: fr, empty: [], focus: [f], text: 'This moonflower has only one free neighbor left, so a firefly must go there.' };
+      if (fr.length === 1) return { level: 2, star: fr, empty: [], focus: [f], text: tr('This moonflower has only one free neighbor left, so a firefly must go there.') };
     }
     // Level 2: a patch confined to one row/column, or a row/column confined to one patch
     for (let g = 0; g < n; g++) {
@@ -205,14 +209,14 @@
       const rs = new Set(un.map(rowOf)), cs = new Set(un.map(colOf));
       if (rs.size === 1) {
         const r = un[0] / n | 0, other = ctx.rows[r].filter(i => s[i] === 0 && ctx.reg[i] !== g);
-        if (other.length) return { level: 2, star: [], empty: other, focus: un, text: cap('the ' + ctx.names[g] + ' patch') + ' can only use row ' + (r + 1) + ', so nothing else in row ' + (r + 1) + ' can hold a firefly.' };
+        if (other.length) return { level: 2, star: [], empty: other, focus: un, text: tr('The {name} patch can only use row {r}, so nothing else in row {r} can hold a firefly.', { name: ctx.names[g], r: r + 1 }) };
       }
       if (cs.size === 1) {
         const c = un[0] % n, other = ctx.cols[c].filter(i => s[i] === 0 && ctx.reg[i] !== g);
-        if (other.length) return { level: 2, star: [], empty: other, focus: un, text: cap('the ' + ctx.names[g] + ' patch') + ' can only use column ' + (c + 1) + ', so nothing else in column ' + (c + 1) + ' can hold a firefly.' };
+        if (other.length) return { level: 2, star: [], empty: other, focus: un, text: tr('The {name} patch can only use column {c}, so nothing else in column {c} can hold a firefly.', { name: ctx.names[g], c: c + 1 }) };
       }
     }
-    for (const [lines, word, at] of [[ctx.rows, 'Row', rowOf], [ctx.cols, 'Column', colOf]]) {
+    for (const [lines, word, at] of [[ctx.rows, 'row', rowOf], [ctx.cols, 'col', colOf]]) {
       for (let k = 0; k < n; k++) {
         if (hasStar(s, lines[k])) continue;
         const un = unk(s, lines[k]);
@@ -220,7 +224,7 @@
         const gs = new Set(un.map(i => ctx.reg[i]));
         if (gs.size === 1) {
           const g = ctx.reg[un[0]], other = ctx.regs[g].filter(i => s[i] === 0 && at(i) !== k);
-          if (other.length) return { level: 2, star: [], empty: other, focus: un, text: word + ' ' + (k + 1) + ' can only use the ' + ctx.names[g] + ' patch, so the rest of that patch is grass.' };
+          if (other.length) return { level: 2, star: [], empty: other, focus: un, text: tr(word === 'row' ? 'Row {k} can only use the {name} patch, so the rest of that patch is grass.' : 'Column {k} can only use the {name} patch, so the rest of that patch is grass.', { k: k + 1, name: ctx.names[g] }) };
         }
       }
     }
@@ -233,7 +237,7 @@
           const ls = [...new Set(cells.map(at))];
           if (ls.length !== k) continue;
           const other = [].concat(...ls.map(l => lines[l])).filter(i => s[i] === 0 && !group.includes(ctx.reg[i]));
-          if (other.length) return { level: 3, star: [], empty: other, focus: cells, text: 'These ' + k + ' patches fit only in ' + word + ' ' + listNums(ls.sort((a, b) => a - b).map(x => x + 1)) + ', so every other cell in those ' + word + ' is grass.' };
+          if (other.length) return { level: 3, star: [], empty: other, focus: cells, text: tr(word === 'rows' ? 'These {k} patches fit only in rows {list}, so every other cell in those rows is grass.' : 'These {k} patches fit only in columns {list}, so every other cell in those columns is grass.', { k, list: listNums(ls.sort((a, b) => a - b).map(x => x + 1)) }) };
         }
       }
       for (const [lines, word, at] of [[ctx.rows, 'rows', rowOf], [ctx.cols, 'columns', colOf]]) {
@@ -243,7 +247,7 @@
           const gs = [...new Set(cells.map(i => ctx.reg[i]))];
           if (gs.length !== k) continue;
           const other = [].concat(...gs.map(g => ctx.regs[g])).filter(i => s[i] === 0 && !group.includes(at(i)));
-          if (other.length) return { level: 3, star: [], empty: other, focus: cells, text: cap(word) + ' ' + listNums(group.map(x => x + 1)) + ' can only use ' + k + ' patches, so the rest of those patches is grass.' };
+          if (other.length) return { level: 3, star: [], empty: other, focus: cells, text: tr(word === 'rows' ? 'Rows {list} can only use {k} patches, so the rest of those patches is grass.' : 'Columns {list} can only use {k} patches, so the rest of those patches is grass.', { k, list: listNums(group.map(x => x + 1)) }) };
         }
       }
     }
@@ -253,7 +257,7 @@
       const t = s.slice();
       t[i] = 2; clearAround(ctx, t, i);
       const d = deadPart(ctx, t);
-      if (d) return { level: 3, star: [], empty: [i], focus: [i], text: 'A firefly here would leave ' + d + ' with no room, so this cell is grass.' };
+      if (d) return { level: 3, star: [], empty: [i], focus: [i], text: tr('A firefly here would leave {unit} with no room, so this cell is grass.', { unit: d }) };
     }
     return null;
   }
@@ -282,17 +286,17 @@
   function hint(p, player, names) {
     const n = p.n, ctx = makeCtx(p, names);
     for (let i = 0; i < ctx.N; i++) if (player[i] === 2 && p.sol[(i / n) | 0] !== i % n)
-      return { kind: 'wrong', cells: [i], focus: [i], text: 'This firefly is in the wrong spot. Tap it to clear it.' };
+      return { kind: 'wrong', cells: [i], focus: [i], text: tr('This firefly is in the wrong spot. Tap it to clear it.') };
     for (let i = 0; i < ctx.N; i++) if (player[i] === 1 && p.sol[(i / n) | 0] === i % n)
-      return { kind: 'wrong', cells: [i], focus: [i], text: 'A firefly belongs here, but it is marked as grass.' };
+      return { kind: 'wrong', cells: [i], focus: [i], text: tr('A firefly belongs here, but it is marked as grass.') };
     const s = initState(ctx, player), cleared = [];
     for (let i = 0; i < ctx.N; i++) if (player[i] === 0 && s[i] === 1 && !p.flower[i]) cleared.push(i);
-    if (cleared.length) return { kind: 'step', level: 1, star: [], empty: cleared, focus: cleared, text: 'No other firefly fits in the same row, column or patch as a firefly, or right next to one. Mark these cells as grass.' };
+    if (cleared.length) return { kind: 'step', level: 1, star: [], empty: cleared, focus: cleared, text: tr('No other firefly fits in the same row, column or patch as a firefly, or right next to one. Mark these cells as grass.') };
     const st = findStep(ctx, s);
     if (st) return Object.assign({ kind: 'step' }, st);
     for (let y = 0; y < n; y++) {
       const i = y * n + p.sol[y];
-      if (player[i] !== 2) return { kind: 'step', level: 3, star: [i], empty: [], focus: [i], text: 'Try a firefly here.' };
+      if (player[i] !== 2) return { kind: 'step', level: 3, star: [i], empty: [], focus: [i], text: tr('Try a firefly here.') };
     }
     return null;
   }
@@ -387,7 +391,7 @@
     return Object.assign(generate(hashStr('glowmeadow-daily-' + dateStr), pl.n, pl), { id: 'D' + dateStr });
   }
 
-  const api = { rng, hashStr, generate, countSolutions, logicSolve, hint, level, daily, levelPlan, CHAPTERS, nb8 };
+  const api = { rng, hashStr, generate, countSolutions, logicSolve, hint, level, daily, levelPlan, CHAPTERS, nb8, setTranslator };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GM = api;
 })(typeof window !== 'undefined' ? window : globalThis);

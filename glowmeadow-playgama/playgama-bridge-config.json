@@ -4,7 +4,17 @@
             "preloadOnStart": "level_completed",
             "placementFallback": "level_completed",
             "placements": [
-                { "id": "level_completed" }
+                {
+                    "id": "level_completed"
+                }
+            ]
+        },
+        "rewarded": {
+            "placementFallback": "hint",
+            "placements": [
+                {
+                    "id": "hint"
+                }
             ]
         }
     }

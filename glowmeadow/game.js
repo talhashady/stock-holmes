@@ -74,8 +74,45 @@
   // Everywhere else (web page, Android app) PG is null and the game uses localStorage.
   const PG = window.__pgReady && window.bridge ? window.bridge : null;
   let pgMuted = false, pgPaused = false;           // platform audio off / platform paused (tab hidden, ad open)
-  const LANG = PG ? (PG.platform.language || 'en') : 'en'; // English is the only language for now
+  // ---------- language ----------
+  // The platform's language on Playgama, the browser's elsewhere. Strings are English templates;
+  // i18n.js holds the other languages (missing lines fall back to English).
+  const LANG = (() => {
+    let l = '';
+    try { l = PG ? PG.platform.language : (navigator.languages && navigator.languages[0]) || navigator.language; } catch (e) { /* ignore */ }
+    l = String(l || 'en').toLowerCase().slice(0, 2);
+    return window.GM_I18N && window.GM_I18N[l] ? l : 'en';
+  })();
+  const DICT = LANG === 'en' ? null : window.GM_I18N[LANG];
+  function T(s, v) {
+    let r = (DICT && DICT[s]) || s;
+    if (v) r = r.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
+    return r;
+  }
+  const Tc = w => (DICT && DICT['c:' + w]) || w; // a garden's color word
+  if (DICT && GM.setTranslator) GM.setTranslator(T);
+  document.documentElement.lang = LANG;
   function pgMsg(m, data) { if (PG) try { PG.platform.sendMessage(m, data); } catch (e) { /* ignore */ } }
+  // Product events for Playgama analytics: where players stop, use hints, watch ads.
+  // level_started / level_completed are platform messages, which Bridge already records.
+  function pgEvent(name, data) { if (PG && PG.analytics) try { PG.analytics.send(name, data || {}); } catch (e) { /* ignore */ } }
+  // Rewarded ad for an extra hint. The reward is given only after the state reaches 'rewarded'.
+  const canReward = () => { try { return !!(PG && PG.advertisement.isRewardedSupported); } catch (e) { return false; } };
+  let rewardCb = null, rewardEarned = false;
+  if (PG) try {
+    PG.advertisement.on(PG.EVENT_NAME.REWARDED_STATE_CHANGED, st => {
+      if (st === 'rewarded') rewardEarned = true;
+      if (st === 'closed' || st === 'failed') {
+        const cb = rewardCb; rewardCb = null;
+        if (cb) cb(rewardEarned, st);
+        rewardEarned = false;
+      }
+    });
+  } catch (e) { /* ignore */ }
+  function showRewarded(placement, cb) {
+    rewardCb = cb; rewardEarned = false;
+    try { PG.advertisement.showRewarded(placement); } catch (e) { rewardCb = null; cb(false, 'failed'); }
+  }
   function adBreak() { if (PG) try { if (PG.advertisement.isInterstitialSupported) PG.advertisement.showInterstitial('level_completed'); } catch (e) { /* ignore */ } }
 
   // ---------- storage ----------
@@ -318,7 +355,7 @@
   addEventListener('keydown', unlockAudio);
   function syncSnd() {
     const on = !!S.settings.sound;
-    for (const b of document.querySelectorAll('.sndbtn')) { b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Sound on. Tap to mute' : 'Sound off. Tap to turn on'); b.classList.toggle('off', !on); }
+    for (const b of document.querySelectorAll('.sndbtn')) { b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? T('Sound on. Tap to mute') : T('Sound off. Tap to turn on')); b.classList.toggle('off', !on); }
   }
   function setSound(on) {
     S.settings.sound = on; save(); ambient(on); syncSnd(); if (!on) suspenseStop(0.2); bgm();
@@ -450,7 +487,7 @@
     j.querySelector('.jfly').innerHTML = flyThumb(f, 30); paintClassic(j);
     j.querySelector('.jcount').textContent = S.jar;
     j.classList.toggle('new', !!S.newFly);
-    j.setAttribute('aria-label', 'Firefly jar, ' + S.jar + ' fireflies. Change your firefly');
+    j.setAttribute('aria-label', T('Firefly jar, {n} fireflies. Change your firefly', { n: S.jar }));
     const m = document.querySelector('.moon');
     if (!m) return;
     if (f.file) { m.classList.add('art'); m.innerHTML = '<img src="' + f.file + '" alt="" style="width:100%;height:100%;object-fit:contain">'; }
@@ -474,31 +511,31 @@
     const tiles = FLIES.map(f => {
       const have = owns(f), on = f.id === curFly().id, afford = !have && S.jar >= f.at;
       return '<button class="flytile' + (on ? ' on' : '') + (have ? '' : ' locked') + (afford ? ' afford' : '') + '" data-fly="' + f.id + '"' +
-        ' aria-label="' + f.name + (have ? (on ? ', chosen' : ', yours') : ', costs ' + f.at + ' fireflies') + '">' +
+        ' aria-label="' + f.name + (have ? (on ? T(', chosen') : T(', yours')) : T(', costs {n} fireflies', { n: f.at })) + '">' +
         '<span class="ft">' + flyThumb(f, 56) + '</span><b>' + f.name + '</b>' +
-        '<small>' + (have ? (on ? 'chosen' : 'tap to pick') : afford ? 'Buy: ' + f.at + ' ✦' : f.at + ' ✦') + '</small></button>';
+        '<small>' + (have ? (on ? T('chosen') : T('tap to pick')) : afford ? T('Buy: {n} ✦', { n: f.at }) : f.at + ' ✦') + '</small></button>';
     }).join('');
     const next = FLIES.filter(f => !owns(f)).sort((x, y) => x.at - y.at)[0];
     const spent = FLIES.filter(f => f.at > 0 && owns(f)).reduce((t, f) => t + f.at, 0);
-    const line = !next ? 'you have every firefly!' : S.jar >= next.at ? 'you can buy ' + next.name + '!' : (next.at - S.jar) + ' more to buy ' + next.name;
-    dialog('<h2>Your fireflies</h2><p class="jarline"><b>' + S.jar + '</b> ✦ fireflies to spend · ' + line + '</p>' +
-      '<p class="sums">Freed <b>' + S.total + '</b> − spent <b>' + spent + '</b> = <b>' + S.jar + '</b> left</p>' +
+    const line = !next ? T('you have every firefly!') : S.jar >= next.at ? T('you can buy {name}!', { name: next.name }) : T('{n} more to buy {name}', { n: next.at - S.jar, name: next.name });
+    dialog('<h2>' + T('Your fireflies') + '</h2><p class="jarline">' + T('<b>{n}</b> ✦ fireflies to spend', { n: S.jar }) + ' · ' + line + '</p>' +
+      '<p class="sums">' + T('Freed <b>{a}</b> − spent <b>{b}</b> = <b>{c}</b> left', { a: S.total, b: spent, c: S.jar }) + '</p>' +
       '<div class="flygrid">' + tiles + '</div>' +
-      '<p class="note">Every puzzle you solve adds one firefly for each row. Spend them on new firefly friends.</p><div class="row"><button class="main" id="fDone">Done</button></div>', p => {
+      '<p class="note">' + T('Every puzzle you solve adds one firefly for each row. Spend them on new firefly friends.') + '</p><div class="row"><button class="main" id="fDone">' + T('Done') + '</button></div>', p => {
       paintClassic(p);
       p.querySelector('#fDone').onclick = closeDialog;
       for (const b of p.querySelectorAll('.flytile')) b.onclick = () => {
         const f = FLIES.find(x => x.id === b.dataset.fly);
         if (!owns(f)) {
-          if (S.jar < f.at) { play('locked'); toast('Free ' + (f.at - S.jar) + ' more fireflies to buy ' + f.name); return; }
+          if (S.jar < f.at) { play('locked'); toast(T('Free {n} more fireflies to buy {name}', { n: f.at - S.jar, name: f.name })); return; }
           if (!b.dataset.sure) { // ask once: tap again to spend
-            b.dataset.sure = 1; b.querySelector('small').textContent = 'Tap again to buy'; play('tap');
-            setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.querySelector('small').textContent = 'Buy: ' + f.at + ' ✦'; } }, 3000);
+            b.dataset.sure = 1; b.querySelector('small').textContent = T('Tap again to buy'); play('tap');
+            setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.querySelector('small').textContent = T('Buy: {n} ✦', { n: f.at }); } }, 3000);
             return;
           }
           S.jar -= f.at; S.owned.push(f.id); S.settings.fly = f.id; S.newFly = null; save(); flushSave(); updateJar(); draw(); // spending is saved at once
           const r = b.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 40); play('bloom');
-          toast(f.name + ' is yours!'); track('buy_fly', { fly: f.id, cost: f.at });
+          toast(T('{name} is yours!', { name: f.name })); track('buy_fly', { fly: f.id, cost: f.at }); pgEvent('item_bought', { item_id: f.id, price: f.at, currency: 'fireflies' });
           flyDialog(); return;
         }
         S.settings.fly = f.id; save(); updateJar(); draw();
@@ -561,30 +598,31 @@
   }
 
   function rulesDialog() {
-    dialog('<h2>How to play</h2><p>Release one firefly into each row, each column and each colored patch of the meadow.</p><ol>' +
-      '<li>One firefly in every row.</li><li>One firefly in every column.</li><li>One firefly in every patch.</li>' +
-      '<li>Fireflies are shy: they never touch, not even at the corners.</li>' +
-      '<li>Every moonflower needs a firefly right next to it to bloom. A moonflower cell can never hold a firefly.</li></ol>' +
-      '<p><b>Controls:</b> tap a spot once for a firefly, twice for grass (a reminder that no firefly goes there), three times to clear. Drag to grow grass on many spots. Keyboard: arrow keys move, space taps.</p>' +
-      '<div class="row"><button class="main" id="dOk">Got it</button><button id="dTut">Play the tutorial</button></div>', p => {
+    dialog('<h2>' + T('How to play') + '</h2><p>' + T('Release one firefly into each row, each column and each colored patch of the meadow.') + '</p><ol>' +
+      '<li>' + T('One firefly in every row.') + '</li><li>' + T('One firefly in every column.') + '</li><li>' + T('One firefly in every patch.') + '</li>' +
+      '<li>' + T('Fireflies are shy: they never touch, not even at the corners.') + '</li>' +
+      '<li>' + T('Every moonflower needs a firefly right next to it to bloom. A moonflower cell can never hold a firefly.') + '</li></ol>' +
+      '<p>' + T('<b>Controls:</b> tap a spot once for a firefly, twice for grass (a reminder that no firefly goes there), three times to clear. Drag to grow grass on many spots. Keyboard: arrow keys move, space taps.') + '</p>' +
+      '<div class="row"><button class="main" id="dOk">' + T('Got it') + '</button><button id="dTut">' + T('Play the tutorial') + '</button></div>', p => {
       p.querySelector('#dOk').onclick = closeDialog;
       p.querySelector('#dTut').onclick = () => { closeDialog(); S.tutDone = false; delete S.cur.L1; save(); openLevel(1); };
     });
   }
   function settingsDialog() {
-    const sk = SKINS.map((k, i) => '<option value="' + i + '"' + (S.total < k.at ? ' disabled' : '') + (i === S.settings.skin ? ' selected' : '') + '>' + k.name + (S.total < k.at ? ' (after ' + k.at + ' fireflies freed)' : '') + '</option>').join('');
-    dialog('<h2>Settings</h2>' +
-      '<div class="setting"><span>Sound</span><button class="toggle" id="sSound" aria-pressed="' + S.settings.sound + '">' + (S.settings.sound ? 'On' : 'Off') + '</button></div>' +
-      '<div class="setting"><span>Music</span><button class="toggle" id="sMusic" aria-pressed="' + (S.settings.music !== false) + '">' + (S.settings.music !== false ? 'On' : 'Off') + '</button></div>' +
-      '<div class="setting"><span>Show broken rules in red</span><button class="toggle" id="sGlow" aria-pressed="' + S.settings.glow + '">' + (S.settings.glow ? 'On' : 'Off') + '</button></div>' +
-      '<div class="setting"><label for="sSkin">Meadow skin</label><select id="sSkin">' + sk + '</select></div>' +
-      '<div class="setting"><span>Clip mode (hides buttons for screen recording)</span><button class="toggle" id="sClip">Start</button></div>' +
-      '<div class="setting"><span>Play log (for testing)</span><button class="toggle" id="sLog">Copy</button></div>' +
-      '<div class="setting"><span><b>Start over</b> from level 1, with the intro and tutorial (your fireflies and settings stay)</span><button class="toggle" id="sStart">Start over</button></div>' +
-      '<div class="setting"><span>Reset all progress</span><button class="toggle" id="sReset">Reset</button></div>' +
-      '<div class="row"><button class="main" id="dOk">Done</button></div>', p => {
+    const sk = SKINS.map((k, i) => '<option value="' + i + '"' + (S.total < k.at ? ' disabled' : '') + (i === S.settings.skin ? ' selected' : '') + '>' + T(k.name) + (S.total < k.at ? ' ' + T('(after {n} fireflies freed)', { n: k.at }) : '') + '</option>').join('');
+    const onOff = v => v ? T('On') : T('Off');
+    dialog('<h2>' + T('Settings') + '</h2>' +
+      '<div class="setting"><span>' + T('Sound') + '</span><button class="toggle" id="sSound" aria-pressed="' + S.settings.sound + '">' + onOff(S.settings.sound) + '</button></div>' +
+      '<div class="setting"><span>' + T('Music') + '</span><button class="toggle" id="sMusic" aria-pressed="' + (S.settings.music !== false) + '">' + onOff(S.settings.music !== false) + '</button></div>' +
+      '<div class="setting"><span>' + T('Show broken rules in red') + '</span><button class="toggle" id="sGlow" aria-pressed="' + S.settings.glow + '">' + onOff(S.settings.glow) + '</button></div>' +
+      '<div class="setting"><label for="sSkin">' + T('Meadow skin') + '</label><select id="sSkin">' + sk + '</select></div>' +
+      '<div class="setting"><span>' + T('Clip mode (hides buttons for screen recording)') + '</span><button class="toggle" id="sClip">' + T('Start') + '</button></div>' +
+      '<div class="setting"><span>' + T('Play log (for testing)') + '</span><button class="toggle" id="sLog">' + T('Copy') + '</button></div>' +
+      '<div class="setting"><span>' + T('<b>Start over</b> from level 1, with the intro and tutorial (your fireflies and settings stay)') + '</span><button class="toggle" id="sStart">' + T('Start over') + '</button></div>' +
+      '<div class="setting"><span>' + T('Reset all progress') + '</span><button class="toggle" id="sReset">' + T('Reset') + '</button></div>' +
+      '<div class="row"><button class="main" id="dOk">' + T('Done') + '</button></div>', p => {
       const tg = (id, key) => p.querySelector(id).onclick = e => {
-        S.settings[key] = S.settings[key] === false ? true : !S.settings[key]; e.target.setAttribute('aria-pressed', S.settings[key]); e.target.textContent = S.settings[key] ? 'On' : 'Off';
+        S.settings[key] = S.settings[key] === false ? true : !S.settings[key]; e.target.setAttribute('aria-pressed', S.settings[key]); e.target.textContent = onOff(S.settings[key]);
         if (key === 'sound') { ambient(S.settings.sound); syncSnd(); if (S.settings.sound) chime(2); else suspenseStop(0.2); }
         bgm();
         save(); draw();
@@ -592,15 +630,15 @@
       tg('#sSound', 'sound'); tg('#sMusic', 'music'); tg('#sGlow', 'glow');
       p.querySelector('#sSkin').onchange = e => { S.settings.skin = +e.target.value; save(); draw(); renderHome(); };
       p.querySelector('#sClip').onclick = () => { closeDialog(); setClip(true); };
-      p.querySelector('#sLog').onclick = async () => { toast(await copy(JSON.stringify(S.events)) ? 'Play log copied' : 'Copy was blocked'); };
+      p.querySelector('#sLog').onclick = async () => { toast(await copy(JSON.stringify(S.events)) ? T('Play log copied') : T('Copy was blocked')); };
       p.querySelector('#sStart').onclick = e => {
-        if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again'; return; }
+        if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = T('Tap again'); return; }
         // back to level 1: levels and the puzzle in progress are cleared, the jar and settings are kept
         S.levels = {}; S.cur = {}; S.tutDone = false; S.autoL1 = false; save(); closeDialog(); show('home'); showIntro(firstSteps);
       };
       p.querySelector('#sReset').onclick = e => {
         if (e.target.dataset.sure) { const st = S.settings; S = blank(); S.settings = st; save(); closeDialog(); show('home'); showIntro(firstSteps); }
-        else { e.target.dataset.sure = 1; e.target.textContent = 'Tap again'; }
+        else { e.target.dataset.sure = 1; e.target.textContent = T('Tap again'); }
       };
       p.querySelector('#dOk').onclick = closeDialog;
     });
@@ -614,19 +652,19 @@
   // ---------- home ----------
   function renderHome() {
     const t = today(), p = puzzle('D' + t), done = S.daily.solved[t];
-    $('dTitle').textContent = 'Tonight';
+    $('dTitle').textContent = T('Tonight');
     const st = currentStreak();
-    $('dStreak').textContent = done ? 'solved!' : st ? st + '-night streak' : 'new puzzle';
-    $('dTile').setAttribute('aria-label', "Tonight's meadow" + (done ? ', solved' : '') + (st ? ', ' + st + '-night streak' : ''));
+    $('dStreak').textContent = done ? T('solved!') : st ? T('{n}-night streak', { n: st }) : T('new puzzle');
+    $('dTile').setAttribute('aria-label', T("Tonight's meadow") + (done ? ', ' + T('solved!') : '') + (st ? ', ' + T('{n}-night streak', { n: st }) : ''));
     drawPreview($('dailyPreview'), p, !!done);
 
     const L = nextLevel(), ci = chapterOf(L), ch = GM.CHAPTERS[ci];
     const solvedIn = Object.keys(S.levels).filter(k => k >= ch.from && k <= ch.to).length;
     $('pNum').textContent = L;
-    $('pGo').textContent = Object.keys(S.levels).length ? 'Play' : 'Start';
-    $('pPlay').setAttribute('aria-label', 'Play level ' + L);
-    $('pTitle').textContent = 'Chapter ' + (ci + 1) + ': ' + ch.name;
-    $('pSub').textContent = Object.keys(S.levels).length + ' of 200';
+    $('pGo').textContent = Object.keys(S.levels).length ? T('Play') : T('Start');
+    $('pPlay').setAttribute('aria-label', T('Play level {n}', { n: L }));
+    $('pTitle').textContent = T('Chapter {n}: {name}', { n: ci + 1, name: T(ch.name) });
+    $('pSub').textContent = T('{n} of 200', { n: Object.keys(S.levels).length });
     $('pBar').style.width = (solvedIn / (ch.to - ch.from + 1) * 100) + '%';
     // stepping stones: two solved levels behind, the current one, two ahead
     const from = L <= 5 ? 1 : Math.min(L - 2, 196); // early on, level 1 stays in view so it is easy to go back
@@ -634,7 +672,7 @@
     for (let k = from; k < from + 5; k++) {
       if (k > from) path += '<i class="' + (S.levels[k] ? 'done' : '') + '"></i>';
       const open = S.levels[k] || k === L;
-      path += '<button class="node' + (S.levels[k] ? ' done' : '') + (k === L ? ' cur' : '') + '"' + (open ? ' data-l="' + k + '" aria-label="Play level ' + k + '"' : ' disabled aria-label="Level ' + k + ', locked"') + '>' + k + '</button>';
+      path += '<button class="node' + (S.levels[k] ? ' done' : '') + (k === L ? ' cur' : '') + '"' + (open ? ' data-l="' + k + '" aria-label="' + T('Play level {n}', { n: k }) + '"' : ' disabled aria-label="' + T('Level {n}, locked', { n: k }) + '"') + '>' + k + '</button>';
     }
     $('pPath').innerHTML = path;
     for (const b of $('pPath').querySelectorAll('[data-l]')) b.onclick = () => { play('tap'); openLevel(+b.dataset.l); };
@@ -643,7 +681,7 @@
   $('dTile').onclick = () => {
     const t = today(), done = S.daily.solved[t];
     if (!done) { openDaily(t); return; }
-    dialog('<h2>Tonight\'s meadow</h2><p>You solved it in <b>' + fmt(done.time) + '</b>. A new meadow grows every night.</p><div class="row"><button class="main" id="dShare">Share result</button><button id="dView">Look at it</button></div>', pn => {
+    dialog('<h2>' + T("Tonight's meadow") + '</h2><p>' + T('You solved it in <b>{t}</b>. A new meadow grows every night.', { t: fmt(done.time) }) + '</p><div class="row"><button class="main" id="dShare">' + T('Share result') + '</button><button id="dView">' + T('Look at it') + '</button></div>', pn => {
       pn.querySelector('#dShare').onclick = () => { closeDialog(); share(t); };
       pn.querySelector('#dView').onclick = () => { closeDialog(); openDaily(t); };
     });
@@ -671,9 +709,9 @@
     let rows = '';
     for (let k = t - 1; k >= Math.max(first, t - 30); k--) {
       const d = fromNum(k), s = S.daily.solved[d];
-      rows += '<button data-d="' + d + '"><span>#' + meadowNo(d) + ' · ' + weekday(d) + '</span><span>' + (s ? 'Solved ' + fmt(s.time) : 'Play') + '</span></button>';
+      rows += '<button data-d="' + d + '"><span>#' + meadowNo(d) + ' · ' + T(weekday(d)) + '</span><span>' + (s ? T('Solved {t}', { t: fmt(s.time) }) : T('Play')) + '</span></button>';
     }
-    dialog('<h2>Past meadows</h2><div class="arch">' + (rows || '<p>Past meadows will appear here after the first day.</p>') + '</div><p class="note">Past meadows don\'t count toward your streak.</p><div class="row"><button id="dOk">Close</button></div>', p => {
+    dialog('<h2>' + T('Past meadows') + '</h2><div class="arch">' + (rows || '<p>' + T('Past meadows will appear here after the first day.') + '</p>') + '</div><p class="note">' + T("Past meadows don't count toward your streak.") + '</p><div class="row"><button id="dOk">' + T('Close') + '</button></div>', p => {
       p.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { closeDialog(); openDaily(b.dataset.d); });
       p.querySelector('#dOk').onclick = closeDialog;
     });
@@ -686,10 +724,10 @@
       let b = '';
       for (let L = ch.from; L <= ch.to; L++) {
         const cls = S.levels[L] ? 'done' : L === nx ? 'next' : '';
-        b += '<button class="' + cls + '" data-l="' + L + '"' + (L > nx ? ' disabled' : '') + ' aria-label="Level ' + L + '">' + L + '</button>';
+        b += '<button class="' + cls + '" data-l="' + L + '"' + (L > nx ? ' disabled' : '') + ' aria-label="' + T('Level {n}', { n: L }) + '">' + L + '</button>';
       }
       const pl1 = GM.levelPlan(ch.from).n, pl2 = GM.levelPlan(ch.to).n;
-      return '<div class="chapter"><h3>Chapter ' + (i + 1) + ': ' + ch.name + '</h3><p>' + (pl1 === pl2 ? pl1 + '×' + pl1 : pl1 + '×' + pl1 + ' to ' + pl2 + '×' + pl2) + ' boards</p><div class="grid">' + b + '</div></div>';
+      return '<div class="chapter"><h3>' + T('Chapter {n}: {name}', { n: i + 1, name: T(ch.name) }) + '</h3><p>' + (pl1 === pl2 ? T('{a}×{a} boards', { a: pl1 }) : T('{a}×{a} to {b}×{b} boards', { a: pl1, b: pl2 })) + '</p><div class="grid">' + b + '</div></div>';
     }).join('');
     $('chapters').querySelectorAll('[data-l]').forEach(b => b.onclick = () => openLevel(+b.dataset.l));
   }
@@ -701,16 +739,17 @@
     L1: 'Every colored garden needs one firefly. Tap a spot to free a firefly. Tap twice for grass.',
     L21: 'New: moonflowers. Each one needs a firefly right next to it to bloom, and it can\'t hold one itself.'
   };
+  const tipFor = id => TIPS[id] ? T(TIPS[id]) : '';
   function openLevel(L) { open('L' + L); }
   function openDaily(d) { open('D' + d); }
   function open(id) {
     const p = puzzle(id), saved = S.cur[id];
     G = { id, kind: id[0], p, cells: saved ? Int8Array.from(saved.cells) : new Int8Array(p.n * p.n), undo: [], hints: saved ? saved.hints : 0, elapsed: saved ? saved.elapsed : 0, startAt: null, done: false, hint: null, win: 0 };
     const isDaily = G.kind === 'D';
-    $('gTitle').textContent = isDaily ? 'Meadow #' + meadowNo(id.slice(1)) : 'Level ' + id.slice(1);
+    $('gTitle').textContent = isDaily ? T('Meadow #{n}', { n: meadowNo(id.slice(1)) }) : T('Level {n}', { n: id.slice(1) });
     const solved = isDaily ? S.daily.solved[id.slice(1)] : S.levels[id.slice(1)];
     if (solved && !saved) { G.cells = new Int8Array(p.n * p.n); p.sol.forEach((x, y) => { G.cells[y * p.n + x] = 2; }); G.done = true; G.elapsed = solved.time; }
-    tip(solved ? 'Already solved in ' + fmt(solved.time) + '. Tap Restart to play again.' : TIPS[id] || '');
+    tip(solved ? T('Already solved in {t}. Tap Restart to play again.', { t: fmt(solved.time) }) : tipFor(id));
     cursor = -1;
     track('level_start', { id });
     pgMsg('level_started', { world: id[0] === 'D' ? 'daily' : 'levels', level: id.slice(1) });
@@ -722,7 +761,7 @@
   // ---------- first-time tutorial: the whole of level 1, guided by Sunny ----------
   // Sunny explains the gardens, then points at each firefly spot in turn and says why it is the
   // only spot left. After each firefly, grass grows on the spots it rules out, one by one.
-  const kidName = r => (skin().kid || skin().names)[r % 9];
+  const kidName = r => Tc((skin().kid || skin().names)[r % 9]);
   function tutPlan(p) {
     const n = p.n, N = n * n, nb = GM.nb8(n), ex = new Set(), placed = new Set(), steps = [];
     const isSol = i => p.sol[(i / n) | 0] === i % n;
@@ -756,8 +795,8 @@
   function coach(html, btn, cb) {
     const tp = $('tip');
     tp.classList.add('coach');
-    tp.innerHTML = '<img class="sunny" src="assets/firefly-face.png" alt="Sunny the firefly"><span>' + html + '</span><div class="cbtns">' +
-      (btn ? '<button class="main" id="tutGo">' + btn + '</button>' : '') + '<button class="ghost" id="tutSkip">Skip</button></div>';
+    tp.innerHTML = '<img class="sunny" src="assets/firefly-face.png" alt="' + T('Sunny the firefly') + '"><span>' + html + '</span><div class="cbtns">' +
+      (btn ? '<button class="main" id="tutGo">' + btn + '</button>' : '') + '<button class="ghost" id="tutSkip">' + T('Skip') + '</button></div>';
     $('tutSkip').onclick = tutEnd;
     if (btn) $('tutGo').onclick = cb;
     tp.classList.remove('talk'); void tp.offsetWidth; tp.classList.add('talk');
@@ -768,20 +807,20 @@
     const st = t.steps[t.k];
     if (t.phase === 'intro') {
       t.allow = new Set(); t.hl = []; t.zone = null; t.zones = true;
-      coach('<b>Hi, I\'m Sunny!</b> See the colors? Each <b>color</b> is a firefly <b>garden</b>. Every garden needs <b>just one</b> firefly. Let\'s free them together!',
-        'Let\'s go!', () => { t.phase = 'tap'; t.zones = false; play('pick'); tutShow(); });
+      coach(T("<b>Hi, I'm Sunny!</b> See the colors? Each <b>color</b> is a firefly <b>garden</b>. Every garden needs <b>just one</b> firefly. Let's free them together!"),
+        T("Let's go!"), () => { t.phase = 'tap'; t.zones = false; play('pick'); tutShow(); });
       tutHand(-1); draw(); return;
     }
     if (t.phase === 'tap') {
       t.allow = new Set([st.cell]); t.hl = [st.cell]; t.zone = st.group;
-      const garden = st.kind === 'patch' ? '<b>' + kidName(st.reg) + ' garden</b>' : '';
+      const garden = st.kind === 'patch' ? T('<b>{color} garden</b>', { color: kidName(st.reg) }) : '';
       const text = st.kind === 'patch'
-        ? (st.tiny ? 'Look at the ' + garden + '. It\'s tiny: it has just <b>one</b> spot! <b>Tap it</b> to free a firefly.'
-                   : 'The ' + garden + ' has only <b>one</b> spot left without grass. <b>Tap it</b> to free its firefly!')
-        : st.kind === 'row' ? 'Look at this <b>line across</b>. Only <b>one</b> spot is left without grass, so the firefly goes there. <b>Tap it!</b>'
-        : st.kind === 'column' ? 'Look at this <b>line going down</b>. Only <b>one</b> spot is left without grass. <b>Tap it!</b>'
-        : 'Only one spot is left for the last firefly. <b>Tap it!</b>';
-      coach('<small>Firefly ' + (t.k + 1) + ' of ' + t.steps.length + '</small>' + text);
+        ? (st.tiny ? T("Look at the {garden}. It's tiny: it has just <b>one</b> spot! <b>Tap it</b> to free a firefly.", { garden })
+                   : T('The {garden} has only <b>one</b> spot left without grass. <b>Tap it</b> to free its firefly!', { garden }))
+        : st.kind === 'row' ? T('Look at this <b>line across</b>. Only <b>one</b> spot is left without grass, so the firefly goes there. <b>Tap it!</b>')
+        : st.kind === 'column' ? T('Look at this <b>line going down</b>. Only <b>one</b> spot is left without grass. <b>Tap it!</b>')
+        : T('Only one spot is left for the last firefly. <b>Tap it!</b>');
+      coach('<small>' + T('Firefly {a} of {b}', { a: t.k + 1, b: t.steps.length }) + '</small>' + text);
       tutHand(st.cell); draw();
     }
   }
@@ -792,22 +831,23 @@
     t.phase = 'grass'; t.allow = new Set(); t.hl = []; t.zone = null; tutHand(-1);
     if (t.k === t.steps.length - 1) return; // the last firefly: the win takes over
     const first = t.k === 0;
-    coach(first ? '<b>Yay, you freed one!</b> Fireflies are shy. No other firefly can go in its <b>line across</b>, its <b>line going down</b>, its <b>garden</b>, or <b>right next to it</b>. Watch the grass grow there!'
-                : '<b>Great!</b> Grass grows where fireflies can\'t go now.');
+    coach(first ? T('<b>Yay, you freed one!</b> Fireflies are shy. No other firefly can go in its <b>line across</b>, its <b>line going down</b>, its <b>garden</b>, or <b>right next to it</b>. Watch the grass grow there!')
+                : T("<b>Great!</b> Grass grows where fireflies can't go now."));
     const todo = st.rule.filter(i => G.cells[i] === 0);
     let q = 0;
     const grow = () => {
       if (!G || G.tut !== t) return;
       if (q < todo.length) { setCells([[todo[q++], 1]]); setTimeout(grow, first ? 170 : 90); return; }
-      const next = () => { if (G && G.tut === t) { t.k++; t.phase = 'tap'; play('pick'); tutShow(); } };
-      if (first) coach('See? Grass means <b>"no firefly here"</b>, so the next spot is easier to find. Later you can grow grass yourself: <b>tap a spot twice</b>.', 'Next', next);
+      const next = () => { if (G && G.tut === t) { t.k++; t.phase = 'tap'; play('pick'); pgEvent('tutorial_step', { step: t.k }); tutShow(); } };
+      if (first) coach(T('See? Grass means <b>"no firefly here"</b>, so the next spot is easier to find. Later you can grow grass yourself: <b>tap a spot twice</b>.'), T('Next'), next);
       else setTimeout(next, 800);
     };
     setTimeout(grow, first ? 1300 : 500);
   }
   function tutEnd() {
+    pgEvent(G && G.tut && G.tut.k >= G.tut.steps.length - 1 ? 'tutorial_completed' : 'tutorial_skipped', { step: G && G.tut ? G.tut.k : 0 });
     S.tutDone = true; save();
-    if (G) { G.tut = null; tip(G.done ? '' : TIPS[G.id] || ''); }
+    if (G) { G.tut = null; tip(G.done ? '' : tipFor(G.id)); }
     tutShow(); draw();
   }
   function tutHand(i) {
@@ -866,29 +906,47 @@
   $('tReset').onclick = () => {
     if (!G) return;
     G.cells = new Int8Array(G.p.n * G.p.n); G.undo = []; G.done = false; G.win = 0; G.hint = null; G.elapsed = 0; G.startAt = null; G.hints = 0;
-    play('reset'); tip(TIPS[G.id] || ''); persist(); draw();
+    play('reset'); tip(tipFor(G.id)); persist(); draw();
     if (G.id === 'L1' && !S.tutDone) tutStart();
   };
   const hintsToday = () => { const t = today(); for (const k in S.hintsDay) if (k !== t) delete S.hintsDay[k]; return S.hintsDay[t] || 0; };
-  function updateHintLabel() { $('hintLabel').textContent = 'Hint (' + Math.max(0, 3 - hintsToday()) + ' free)'; }
+  function updateHintLabel() { $('hintLabel').textContent = T('Hint ({n} free)', { n: Math.max(0, 3 - hintsToday()) }); }
   $('tHint').onclick = () => {
     if (!G || G.done) return;
     const used = hintsToday();
     const give = () => {
-      const h = GM.hint(G.p, G.cells, skin().names);
+      const h = GM.hint(G.p, G.cells, DICT ? (skin().kid || skin().names).map(Tc) : skin().names);
       if (!h) return;
       S.hintsDay[today()] = used + 1; G.hints++; G.hint = h; play('hint');
       tip(h.text); track('hint', { id: G.id, kind: h.kind }); updateHintLabel(); persist(); draw();
     };
-    if (used < 3) give();
-    else dialog('<h2>Out of free hints</h2><p>You get 3 free hints a day. In the released game, an extra hint comes from watching a short ad you choose to play.</p><p class="note">Test build: no ads are connected, so the extra hint is free here.</p><div class="row"><button class="main" id="dYes">Get a hint</button><button id="dNo">Not now</button></div>', p => {
-      p.querySelector('#dYes').onclick = () => { closeDialog(); give(); };
+    if (used < 3) { give(); pgEvent('hint_used', { level: G.id, free: true }); return; }
+    if (PG && !canReward()) { toast(T('No more hints today. Come back tomorrow!')); return; }
+    const ad = canReward();
+    pgEvent('hint_ad_offered', { level: G.id });
+    dialog('<h2>' + T('Out of free hints') + '</h2><p>' + T('You get 3 free hints a day. Watch a short ad to get one more hint now.') + '</p>' +
+      (ad ? '' : '<p class="note">' + T('Test build: no ads are connected, so the extra hint is free here.') + '</p>') +
+      '<div class="row"><button class="main" id="dYes">' + T('Watch ad for a hint') + '</button><button id="dNo">' + T('Not now') + '</button></div>', p => {
+      p.querySelector('#dYes').onclick = () => {
+        closeDialog();
+        if (!ad) { give(); return; }
+        const id = G.id;
+        pgEvent('hint_ad_started', { level: id });
+        showRewarded('hint', (ok, st) => {
+          if (ok) { pgEvent('hint_ad_rewarded', { level: id }); if (G && G.id === id && !G.done) give(); }
+          else toast(st === 'closed' ? T('Watch the whole ad to get the hint.') : T('No ad right now. Please try again in a moment.'));
+        });
+      };
       p.querySelector('#dNo').onclick = closeDialog;
     });
   };
   $('tSettings').onclick = settingsDialog;
   $('gRules').onclick = rulesDialog;
-  $('gBack').onclick = () => { stopClock(); persist(); show('home'); };
+  $('gBack').onclick = () => {
+    stopClock(); persist();
+    if (G && !G.done) pgEvent('level_quit', { world: G.kind === 'D' ? 'daily' : 'levels', level: G.id.slice(1), duration_sec: Math.round(G.elapsed / 1000), fireflies: G.cells.filter(c => c === 2).length, hints: G.hints });
+    show('home');
+  };
 
   // ---------- rules check ----------
   function analyse() {
@@ -935,22 +993,24 @@
       }
     } else if (!S.levels[G.id.slice(1)]) S.levels[G.id.slice(1)] = res;
     track('solve', { id: G.id, time, hints: G.hints });
+    pgEvent('puzzle_solved', { world: G.kind === 'D' ? 'daily' : 'levels', level: G.id.slice(1), duration_sec: Math.round(time / 1000), hints: G.hints });
     pgMsg('level_completed', { world: G.kind === 'D' ? 'daily' : 'levels', level: G.id.slice(1) });
     persist();
     bloomChord();
     tip('');
     setTimeout(() => resultDialog(res, unlocked), reduceMotion ? 200 : 1700);
   }
+  const hintsText = k => T(k === 1 ? '{n} hint' : '{n} hints', { n: k });
   function resultDialog(res, unlocked) {
     const isDaily = G.kind === 'D', id = G.id;
     const btns = isDaily
-      ? '<button class="main" id="rShare">Share result</button><button id="rHome">Home</button>'
-      : '<button class="main" id="rNext">Next level</button><button id="rHome">Home</button>';
-    dialog('<h2>' + (isDaily ? 'The meadow is glowing' : 'Level ' + id.slice(1) + ' solved') + '</h2>' +
-      '<p class="big">' + fmt(res.time) + '</p><p>' + res.hints + ' hint' + (res.hints === 1 ? '' : 's') + (res.added ? ' · ' + res.added + ' fireflies added to your jar' : ' · replay, jar unchanged') +
-      (isDaily ? ' · ' + currentStreak() + '-day streak' : '') + '</p>' +
-      (unlocked ? '<p><b>New skin unlocked:</b> ' + unlocked.name + '. Turn it on in Settings.</p>' : '') +
-      (res.newFly ? '<p><b>You have enough fireflies to buy ' + res.newFly + '!</b> Tap the jar in the corner.</p>' : '') +
+      ? '<button class="main" id="rShare">' + T('Share result') + '</button><button id="rHome">' + T('Home') + '</button>'
+      : '<button class="main" id="rNext">' + T('Next level') + '</button><button id="rHome">' + T('Home') + '</button>';
+    dialog('<h2>' + (isDaily ? T('The meadow is glowing') : T('Level {n} solved', { n: id.slice(1) })) + '</h2>' +
+      '<p class="big">' + fmt(res.time) + '</p><p>' + hintsText(res.hints) + ' · ' + (res.added ? T('{n} fireflies added to your jar', { n: res.added }) : T('replay, jar unchanged')) +
+      (isDaily ? ' · ' + T('{n}-day streak', { n: currentStreak() }) : '') + '</p>' +
+      (unlocked ? '<p>' + T('<b>New skin unlocked:</b> {name}. Turn it on in Settings.', { name: T(unlocked.name) }) + '</p>' : '') +
+      (res.newFly ? '<p>' + T('<b>You have enough fireflies to buy {name}!</b> Tap the jar in the corner.', { name: res.newFly }) + '</p>' : '') +
       '<div class="row">' + btns + '</div>', p => {
       const brk = () => { if (isDaily || +id.slice(1) >= 4) adBreak(); };
       p.querySelector('#rHome').onclick = () => { closeDialog(); show('home'); brk(); };
@@ -961,10 +1021,10 @@
   async function share(d) {
     const s = S.daily.solved[d]; if (!s) return;
     const p = puzzle('D' + d), st = d === today() ? currentStreak() : 0;
-    const text = 'Glowmeadow #' + meadowNo(d) + '  ' + p.n + 'x' + p.n + '\n🌙 ' + fmt(s.time) + '  ·  ' + s.hints + ' hint' + (s.hints === 1 ? '' : 's') + (st ? '  ·  🔥 ' + st + '-day streak' : '') + '\n' + '🌸'.repeat(p.flower.filter(Boolean).length);
+    const text = 'Glowmeadow #' + meadowNo(d) + '  ' + p.n + 'x' + p.n + '\n🌙 ' + fmt(s.time) + '  ·  ' + hintsText(s.hints) + (st ? '  ·  🔥 ' + T('{n}-day streak', { n: st }) : '') + '\n' + '🌸'.repeat(p.flower.filter(Boolean).length);
     track('share', { d });
-    if (await copy(text)) { toast('Result copied. Paste it anywhere.'); return; }
-    dialog('<h2>Share your result</h2><p>Copy this text:</p><textarea id="shareText" readonly></textarea><div class="row"><button class="main" id="dOk">Done</button></div>', pn => {
+    if (await copy(text)) { toast(T('Result copied. Paste it anywhere.')); return; }
+    dialog('<h2>' + T('Share your result') + '</h2><p>' + T('Copy this text:') + '</p><textarea id="shareText" readonly></textarea><div class="row"><button class="main" id="dOk">' + T('Done') + '</button></div>', pn => {
       const ta = pn.querySelector('#shareText'); ta.value = text; ta.select();
       pn.querySelector('#dOk').onclick = closeDialog;
     });
@@ -1162,7 +1222,7 @@
       c.strokeStyle = '#fff'; c.lineWidth = 2;
       c.strokeRect((cursor % n) * cs + 2, ((cursor / n) | 0) * cs + 2, cs - 4, cs - 4);
     }
-    cv.setAttribute('aria-label', 'Board ' + n + ' by ' + n + ', ' + a.stars.length + ' of ' + n + ' fireflies placed');
+    cv.setAttribute('aria-label', T('Board {n} by {n}, {a} of {n} fireflies placed', { n, a: a.stars.length }));
     const animating = (G.win && winP < 1) || !reduceMotion;
     if (animating) raf = requestAnimationFrame(draw);
   }
@@ -1276,7 +1336,7 @@
     intro.on = true; intro.taps = 0; intro.after = after; intro.x = 0; intro.y = 0.3; intro.wait = 400; intro.last = performance.now();
     introTarget();
     $('ijar').className = ''; $('ifly').classList.remove('escape');
-    $('itap').textContent = 'Tap the jar to free the firefly!';
+    $('itap').textContent = T('Tap the jar to free the firefly!');
     $('iskip').hidden = !S.tutDone;
     $('intro').classList.remove('out'); $('intro').classList.add('on');
     if (!reduceMotion) intro.raf = requestAnimationFrame(introLoop);
@@ -1285,6 +1345,8 @@
     if (!intro.on) return;
     intro.on = false; cancelAnimationFrame(intro.raf);
     const done = () => { $('intro').classList.remove('on', 'out'); bgm(); const a = intro.after; intro.after = null; if (a) a(); };
+    if (!S.introSeen) { S.introSeen = true; save(); }
+    pgEvent(fast ? 'intro_skipped' : 'intro_completed', { taps: intro.taps });
     if (fast) { suspenseStop(0.2); done(); return; }
     $('intro').classList.add('out'); setTimeout(done, 600);
   }
@@ -1298,14 +1360,14 @@
       suspenseLevel(intro.taps); play('wiggle', intro.taps);
       jar.classList.remove('shake', 't1', 't2'); void jar.offsetWidth; jar.classList.add('shake', 't' + intro.taps);
       burst(r.left + r.width / 2, r.top + r.height * 0.1, 10 + intro.taps * 8);
-      $('itap').textContent = intro.taps === 1 ? 'The lid is wiggling! Tap again!' : 'Almost free! One more tap!';
+      $('itap').textContent = intro.taps === 1 ? T('The lid is wiggling! Tap again!') : T('Almost free! One more tap!');
       return;
     }
     // the lid pops and the firefly flies out
     suspenseStop(0.25); play('release');
     jar.classList.remove('shake'); jar.classList.add('open');
     $('ifly').classList.add('escape'); cancelAnimationFrame(intro.raf);
-    $('itap').textContent = 'Free!';
+    $('itap').textContent = T('Free!');
     burst(r.left + r.width / 2, r.top + r.height * 0.15, 50);
     setTimeout(() => burst(r.left + r.width * 0.9, r.top - r.height * 0.4, 30), 600);
     setTimeout(() => endIntro(false), 1300);
@@ -1313,6 +1375,20 @@
   $('iskip').onclick = () => endIntro(true);
   // Straight into level 1 only the first time (or after Start over). After that the game opens at home.
   const firstSteps = () => { if (!S.tutDone && !S.autoL1 && !Object.keys(S.levels).length) { S.autoL1 = true; save(); delete S.cur.L1; openLevel(1); } };
+
+  // Static page text (buttons, labels) in the player's language.
+  function localizePage() {
+    if (!DICT) return;
+    const walk = el => {
+      for (const n of el.childNodes) {
+        if (n.nodeType === 3) { const s = n.nodeValue.trim(); if (s && DICT[s]) n.nodeValue = n.nodeValue.replace(s, DICT[s]); }
+        else if (n.nodeType === 1 && !/^(SCRIPT|STYLE|CANVAS|svg)$/i.test(n.nodeName)) walk(n);
+      }
+      if (el.nodeType === 1) for (const a of ['aria-label', 'alt']) { const v = el.getAttribute(a); if (v && DICT[v]) el.setAttribute(a, DICT[v]); }
+    };
+    walk(document.body);
+    for (const el of document.querySelectorAll('[aria-label]')) { const v = el.getAttribute('aria-label'); if (DICT[v]) el.setAttribute('aria-label', DICT[v]); }
+  }
 
   // ---------- boot ----------
   function snapshot() { return { screen, id: G ? G.id : null }; }
@@ -1322,7 +1398,12 @@
     track('session_start', { day: today() });
     if (data && data.screen === 'game' && data.id) open(data.id);
     else if (data && data.screen === 'levels') show('levels');
-    else { show('home'); showIntro(firstSteps); }
+    else {
+      show('home');
+      // The jar intro plays on a first visit only; returning players go straight to the home screen.
+      if (!S.introSeen && !S.tutDone) showIntro(firstSteps); else { bgm(); firstSteps(); }
+    }
+    localizePage();
     if (PG) { try { PG.setGameLoadingProgress(100); } catch (e) { /* ignore */ } requestAnimationFrame(() => requestAnimationFrame(() => pgMsg('game_ready'))); }
   }
   window.claude?.hot?.snapshot?.(() => { persist(); return snapshot(); });
